@@ -2,8 +2,10 @@
 
 **EGR404 Fall 2026 - University of Rhode Island**
 
-## Member
+## Members
+Benson You
 
+Joel Zumbahlen
 
 ## Project Description
 The project aims to create an AI-powered personal productivity application to simplify routine events, and task management through reminders and calendar events. Compared to calendar apps where the user manually enters and organizes event information, the application aims to make inputting events easier by using a natural language interface. Similarly, a model can assist with the workflow of importing a schedule via screenshot.
