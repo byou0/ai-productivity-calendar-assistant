@@ -1,5 +1,12 @@
 # Google Calendar read test
 
+To create a sample event using Google Calendar Simple API (`gcsa`), run
+from the repository root after installing the backend requirements:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/gcsa_create.py
+```
+
 To create a sample event, run from the repository root:
 
 ```powershell
