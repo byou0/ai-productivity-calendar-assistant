@@ -151,6 +151,9 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
+!.env.*.example
 .envrc
 .venv
 env/
@@ -158,6 +161,30 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Local credentials, OAuth tokens, and private keys
+.aws/
+.ssh/
+.npmrc
+secrets/
+secrets.json
+credentials.json
+credentials.*.json
+client_secret*.json
+token.json
+token.pickle
+token.pkl
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local application data
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
 
 # Spyder project settings
 .spyderproject

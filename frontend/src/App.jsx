@@ -6,10 +6,21 @@ import './App.css'
 
 function App() {
   const [count, setCount] = useState(0)
-  const handleClick = () => {
-    setReward("No reward found.")
-  };
-  const [reward, setReward] = useState('')
+  const handleClick = async () => {
+    try {
+      const response = await fetch('http://127.0.0.1:8000/')
+
+      if (!response.ok) {
+        throw new Error(`HTTP error: ${response.status}`)
+      }
+
+      const data = await response.json()
+      alert(data.message)
+    } catch (error) {
+      console.error('Backend request failed:', error)
+      alert('Could not connect to the backend.')
+    }
+  }
 
   return (
     <>
@@ -36,7 +47,6 @@ function App() {
         <button onClick={handleClick}>
           Click this Button for a reward
         </button>
-        <p>{reward}</p>
       </section>
 
       <div className="ticks"></div>
