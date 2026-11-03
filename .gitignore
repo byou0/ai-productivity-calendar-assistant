@@ -172,6 +172,7 @@ credentials.json
 credentials.*.json
 client_secret*.json
 token.json
+token.*.json
 token.pickle
 token.pkl
 *.pem

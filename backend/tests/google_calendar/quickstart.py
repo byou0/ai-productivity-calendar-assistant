@@ -27,6 +27,37 @@ DEFAULT_CREDENTIALS = next(
 )
 
 
+def get_credentials(credentials_path, token_path, scopes):
+    """Load, refresh, or request authorization for the requested scopes."""
+    creds = None
+    if token_path.exists():
+        creds = Credentials.from_authorized_user_file(str(token_path), scopes)
+
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+            except RefreshError:
+                # Expired or revoked authorization requires signing in again.
+                creds = None
+
+        if not creds or not creds.valid:
+            if not credentials_path.is_file():
+                print(
+                    f"OAuth credentials not found: {credentials_path}\n"
+                    "Download a Desktop app OAuth client from Google Cloud, "
+                    "or pass --credentials PATH.",
+                    file=sys.stderr,
+                )
+                raise FileNotFoundError(credentials_path)
+            flow = InstalledAppFlow.from_client_secrets_file(str(credentials_path), scopes)
+            creds = flow.run_local_server(host="localhost", port=0)
+
+        token_path.write_text(creds.to_json(), encoding="utf-8")
+
+    return creds
+
+
 def main():
     parser = argparse.ArgumentParser(description="Read the next 10 calendar events.")
     parser.add_argument("--calendar-id", default="primary", help="Calendar ID (default: primary)")
@@ -35,31 +66,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        creds = None
-        if args.token.exists():
-            creds = Credentials.from_authorized_user_file(str(args.token), SCOPES)
-
-        if not creds or not creds.valid:
-            if creds and creds.expired and creds.refresh_token:
-                try:
-                    creds.refresh(Request())
-                except RefreshError:
-                    # Expired or revoked authorization requires signing in again.
-                    creds = None
-
-            if not creds or not creds.valid:
-                if not args.credentials.is_file():
-                    print(
-                        f"OAuth credentials not found: {args.credentials}\n"
-                        "Download a Desktop app OAuth client from Google Cloud, "
-                        "or pass --credentials PATH.",
-                        file=sys.stderr,
-                    )
-                    return 1
-                flow = InstalledAppFlow.from_client_secrets_file(str(args.credentials), SCOPES)
-                creds = flow.run_local_server(host="localhost", port=0)
-
-            args.token.write_text(creds.to_json(), encoding="utf-8")
+        creds = get_credentials(args.credentials, args.token, SCOPES)
 
         service = build("calendar", "v3", credentials=creds)
         result = service.events().list(

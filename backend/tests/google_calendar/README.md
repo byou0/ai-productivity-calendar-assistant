@@ -1,5 +1,26 @@
 # Google Calendar read test
 
+To create a sample event, run from the repository root:
+
+```powershell
+.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/create_event.py
+```
+
+This opens Google consent for event access on the first run and saves a separate,
+Git-ignored `token.events.json` beside the script. The read script continues using
+its read-only `token.json`. Both scripts share `get_credentials()` in `quickstart.py`
+to load a saved token, refresh expired access, or request browser authorization.
+
+The creation script inserts a 30-minute event starting one hour from execution,
+titled `Sample event - Calendar API test`, into your primary calendar. UTC timestamps
+include their offset; Google Calendar displays them in your calendar's timezone.
+It prints the new event ID and browser link. Each run creates another event.
+Use `--calendar-id ID` to target another calendar you can edit.
+
+The read script calls `events.list()` to fetch up to 10 upcoming events, expands
+recurring events, sorts by start time, and prints each start and title. The creation
+script builds an event dictionary and sends it with `events.insert()`.
+
 Based on [Google's Python quickstart](https://developers.google.com/workspace/calendar/api/quickstart/python).
 The script requests read-only access and prints the next 10 events on your primary
 calendar, including recurring occurrences and all-day events.
