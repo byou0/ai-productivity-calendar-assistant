@@ -1,2 +1,6 @@
 fastapi[standard]==0.162.0
 python-dotenv==1.2.4
+google-api-python-client
+google-auth
+google-auth-httplib2
+google-auth-oauthlib
