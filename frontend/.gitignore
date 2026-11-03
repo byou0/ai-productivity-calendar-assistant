@@ -12,6 +12,30 @@ dist
 dist-ssr
 *.local
 
+# Environment secrets (keep placeholder-only examples shareable)
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+.npmrc
+
+# Local credentials and private keys
+.aws/
+.ssh/
+secrets/
+secrets.json
+credentials.json
+credentials.*.json
+client_secret*.json
+token.json
+token.pickle
+token.pkl
+*.pem
+*.key
+*.p12
+*.pfx
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
