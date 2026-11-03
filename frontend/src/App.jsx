@@ -6,9 +6,14 @@ import './App.css'
 
 function App() {
   const [count, setCount] = useState(0)
+  const handleClick = () => {
+    setReward("No reward found.")
+  };
+  const [reward, setReward] = useState('')
 
   return (
     <>
+    
       <section id="center">
         <div className="hero">
           <img src={heroImg} className="base" width="170" height="179" alt="" />
@@ -28,6 +33,10 @@ function App() {
         >
           Count is {count}
         </button>
+        <button onClick={handleClick}>
+          Click this Button for a reward
+        </button>
+        <p>{reward}</p>
       </section>
 
       <div className="ticks"></div>
