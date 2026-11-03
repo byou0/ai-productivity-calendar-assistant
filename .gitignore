@@ -233,6 +233,9 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Personal design notes and development history
+/dev-log/
+
 # Ruff stuff:
 .ruff_cache/
 
