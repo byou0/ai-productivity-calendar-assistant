@@ -4,13 +4,13 @@ To create a sample event using Google Calendar Simple API (`gcsa`), run
 from the repository root after installing the backend requirements:
 
 ```powershell
-.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/gcsa_create.py
+.\backend\.venv\Scripts\python.exe backend/experiments/google_calendar/gcsa_create.py
 ```
 
 To create a sample event, run from the repository root:
 
 ```powershell
-.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/create_event.py
+.\backend\.venv\Scripts\python.exe backend/experiments/google_calendar/create_event.py
 ```
 
 This opens Google consent for event access on the first run and saves a separate,
@@ -36,24 +36,24 @@ calendar, including recurring occurrences and all-day events.
 2. Configure the OAuth consent screen. If the app is External and in Testing,
    add your Google account as a test user.
 3. Create an OAuth client with application type **Desktop app** and save its
-   downloaded JSON as `credentials.json` in `backend/tests/google_calendar/`.
+   downloaded JSON as `credentials.json` in `backend/experiments/google_calendar/`.
 
 From the repository root, run in PowerShell:
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/quickstart.py
+.\backend\.venv\Scripts\python.exe backend/experiments/google_calendar/quickstart.py
 ```
 
 The first run opens a browser for Google sign-in and consent. The script saves
-authorization in `backend/tests/google_calendar/token.json` and refreshes it on subsequent runs. Both
+authorization in `backend/experiments/google_calendar/token.json` and refreshes it on subsequent runs. Both
 `credentials.json` and `token.json` are ignored by Git. Keep these files private.
 If you change the requested scopes, remove `token.json` and authorize again.
 
 To select a different calendar or credentials location:
 
 ```powershell
-.\backend\.venv\Scripts\python.exe backend/tests/google_calendar/quickstart.py --calendar-id 'your-calendar-id' --credentials backend/credentials.json
+.\backend\.venv\Scripts\python.exe backend/experiments/google_calendar/quickstart.py --calendar-id 'your-calendar-id' --credentials backend/credentials.json
 ```
 
 The script looks for credentials beside the script, then in `backend/`, then in

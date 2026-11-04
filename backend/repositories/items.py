@@ -1,0 +1,129 @@
+"""SQL operations for items and their lifecycle transitions."""
+
+from datetime import datetime, timezone
+
+from backend.database import get_connection
+from backend.schemas import ItemCreate, ItemUpdate
+
+
+def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> dict:
+    """Insert using the caller's transaction, allowing atomic Quick Capture."""
+    now = datetime.now(timezone.utc).isoformat()
+    fields = item.model_dump(mode="json")
+    fields.update(
+        completed_at=now if item.section == "cleared" else None,
+        created_at=now, updated_at=now, capture_id=capture_id,
+    )
+    # Column names come only from the validated, fixed schema and server fields.
+    columns = ", ".join(fields)
+    placeholders = ", ".join("?" for _ in fields)
+    cursor = connection.execute(
+        f"INSERT INTO items ({columns}) VALUES ({placeholders})", tuple(fields.values())
+    )
+    return dict(connection.execute(
+        "SELECT * FROM items WHERE id = ?", (cursor.lastrowid,)
+    ).fetchone())
+
+
+def create_item(item: ItemCreate) -> dict:
+    """Insert one item and return its saved database row as a dictionary."""
+    connection = get_connection()
+    try:
+        result = insert_item(connection, item)
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def list_items(section: str | None = None, item_type: str | None = None,
+               archived: bool = False) -> list[dict]:
+    """Return saved items in a deterministic order; no rows means []."""
+    connection = get_connection()
+    try:
+        clauses = ["archived_at IS NOT NULL" if archived else "archived_at IS NULL"]
+        values = []
+        for column, value in (("section", section), ("type", item_type)):
+            if value is not None:
+                clauses.append(f"{column} = ?")
+                values.append(value)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        rows = connection.execute(
+            "SELECT * FROM items" + where + " ORDER BY created_at DESC, id DESC", values
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def update_item(item_id: int, update: ItemUpdate) -> dict | None:
+    """Validate the merged item and save its changes atomically."""
+    connection = get_connection()
+    try:
+        # Reserve the write transaction before reading to avoid a stale merge.
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if row is None:
+            return None
+        existing = dict(row)
+        changes = update.model_dump(exclude_unset=True, mode="json")
+        if not changes:
+            return existing
+        archived = changes.pop("archived", None)
+        values = {key: existing[key] for key in ItemCreate.model_fields}
+        values.update(changes)
+        # Field-level validation alone cannot detect conflicts with saved fields.
+        validated = ItemCreate.model_validate(values)
+        now = datetime.now(timezone.utc).isoformat()
+        completed_at = (
+            (existing["completed_at"] or now) if validated.section == "cleared" else None
+        )
+        fields = validated.model_dump(mode="json")
+        fields.update(completed_at=completed_at, updated_at=now)
+        if archived is not None:
+            fields["archived_at"] = (existing["archived_at"] or now) if archived else None
+        assignments = ", ".join(f"{key} = ?" for key in fields)
+        connection.execute(
+            f"UPDATE items SET {assignments} WHERE id = ?", (*fields.values(), item_id)
+        )
+        result = dict(connection.execute(
+            "SELECT * FROM items WHERE id = ?", (item_id,)
+        ).fetchone())
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def delete_item(item_id: int) -> bool:
+    """Delete an item, returning whether a record existed."""
+    connection = get_connection()
+    try:
+        cursor = connection.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        connection.commit()
+        return cursor.rowcount > 0
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_item(item_id: int) -> dict | None:
+    """Return a row, or None when the ID does not exist."""
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            "SELECT * FROM items WHERE id = ?", (item_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        connection.close()
+
+

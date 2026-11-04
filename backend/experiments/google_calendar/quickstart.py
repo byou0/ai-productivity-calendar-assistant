@@ -17,13 +17,13 @@ from googleapiclient.errors import HttpError
 
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
-TEST_DIR = Path(__file__).resolve().parent
-BACKEND_DIR = TEST_DIR.parent.parent
+EXPERIMENT_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = EXPERIMENT_DIR.parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 DEFAULT_CREDENTIALS = next(
-    (directory / "credentials.json" for directory in (TEST_DIR, BACKEND_DIR, PROJECT_ROOT)
+    (directory / "credentials.json" for directory in (EXPERIMENT_DIR, BACKEND_DIR, PROJECT_ROOT)
      if (directory / "credentials.json").is_file()),
-    TEST_DIR / "credentials.json",
+    EXPERIMENT_DIR / "credentials.json",
 )
 
 
@@ -62,7 +62,7 @@ def main():
     parser = argparse.ArgumentParser(description="Read the next 10 calendar events.")
     parser.add_argument("--calendar-id", default="primary", help="Calendar ID (default: primary)")
     parser.add_argument("--credentials", type=Path, default=DEFAULT_CREDENTIALS)
-    parser.add_argument("--token", type=Path, default=TEST_DIR / "token.json")
+    parser.add_argument("--token", type=Path, default=EXPERIMENT_DIR / "token.json")
     args = parser.parse_args()
 
     try:

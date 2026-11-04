@@ -8,7 +8,7 @@ import sys
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from quickstart import DEFAULT_CREDENTIALS, TEST_DIR, get_credentials
+from quickstart import DEFAULT_CREDENTIALS, EXPERIMENT_DIR, get_credentials
 
 
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--calendar-id", default="primary")
     parser.add_argument("--credentials", type=Path, default=DEFAULT_CREDENTIALS)
     # Separate token so the read-only script keeps its original permissions.
-    parser.add_argument("--token", type=Path, default=TEST_DIR / "token.events.json")
+    parser.add_argument("--token", type=Path, default=EXPERIMENT_DIR / "token.events.json")
     args = parser.parse_args()
 
     try:

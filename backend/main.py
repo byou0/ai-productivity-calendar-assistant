@@ -1,7 +1,24 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI()
+from backend.database import initialize_database
+from backend.api.items import router
+from backend.api.captures import router as captures_router
+from backend.api.reminders import router as reminders_router
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Initialize once per application startup, preserving saved rows.
+    initialize_database()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(router)
+app.include_router(captures_router)
+app.include_router(reminders_router)
 
 
 app.add_middleware(
