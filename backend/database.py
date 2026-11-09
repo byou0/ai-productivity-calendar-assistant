@@ -53,6 +53,7 @@ def initialize_database() -> None:
         additions = {
             "capture_id": "INTEGER REFERENCES captures(id)",
             "archived_at": "TEXT",
+            "previous_section": "TEXT CHECK (previous_section IN ('inbox', 'in_focus', 'on_horizon'))",
             "due_date": "TEXT",
             "due_at": "TEXT",
             "due_window_start": "TEXT",

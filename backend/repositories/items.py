@@ -6,6 +6,18 @@ from backend.database import get_connection
 from backend.schemas import ItemCreate, ItemUpdate
 
 
+TASK_SECTIONS = ("in_focus", "on_horizon")
+
+
+def task_return_section(item: dict) -> str:
+    """Reopened tasks return to an organized task group, never automatically to Inbox."""
+    if item["section"] in TASK_SECTIONS:
+        return item["section"]
+    if item["previous_section"] in TASK_SECTIONS:
+        return item["previous_section"]
+    return "in_focus"
+
+
 def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> dict:
     """Insert using the caller's transaction, allowing atomic Quick Capture."""
     now = datetime.now(timezone.utc).isoformat()
@@ -73,8 +85,13 @@ def update_item(item_id: int, update: ItemUpdate) -> dict | None:
         if not changes:
             return existing
         archived = changes.pop("archived", None)
+        completed = changes.pop("completed", None)
         values = {key: existing[key] for key in ItemCreate.model_fields}
         values.update(changes)
+        if completed is True:
+            values["section"] = "cleared"
+        elif completed is False and "section" not in changes and existing["section"] == "cleared":
+            values["section"] = task_return_section(existing)
         # Field-level validation alone cannot detect conflicts with saved fields.
         validated = ItemCreate.model_validate(values)
         now = datetime.now(timezone.utc).isoformat()
@@ -83,6 +100,11 @@ def update_item(item_id: int, update: ItemUpdate) -> dict | None:
         )
         fields = validated.model_dump(mode="json")
         fields.update(completed_at=completed_at, updated_at=now)
+        if existing["section"] != "cleared" and validated.section == "cleared":
+            fields["previous_section"] = task_return_section(existing)
+        elif existing["section"] in TASK_SECTIONS and validated.section == "inbox":
+            # Keep the last organized group even if an item is temporarily moved to Inbox.
+            fields["previous_section"] = existing["section"]
         if archived is not None:
             fields["archived_at"] = (existing["archived_at"] or now) if archived else None
         assignments = ", ".join(f"{key} = ?" for key in fields)

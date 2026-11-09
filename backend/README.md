@@ -40,9 +40,15 @@ Interactive API documentation: http://127.0.0.1:8000/docs
 
 `GET /items` accepts optional `section` and `type` query filters, combined with AND.
 PATCH changes only supplied fields; `description: null` clears the description.
-Required fields cannot be null. Send `section: "cleared"` to complete a task and
-`section: "inbox"` (or another active section) to reopen it. Editing completed tasks
-preserves their completion timestamp. Empty patches leave the record unchanged.
+Required fields cannot be null. Send `{"completed": true}` to complete a task and
+`{"completed": false}` to reopen it in its last organized task section (In Focus
+or On the Horizon). The backend
+stores that section when completing, including through `section: "cleared"`.
+Older cleared tasks without an organized origin, including saved Inbox origins,
+reopen in In Focus. An explicit active
+`section` overrides the restore destination. Contradictory completion/section fields
+are rejected. Editing completed tasks preserves their completion timestamp.
+Empty patches leave the record unchanged. `previous_section` is server-managed.
 
 Archive/restore an item with PATCH `{"archived": true}` / `{"archived": false}`.
 The default list excludes archived items; `GET /items?archived=true` lists only

@@ -249,6 +249,92 @@ class ItemTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertEqual(client.post("/items/999/reminders", json={"remind_text": "later"}).status_code, 404)
 
+    def test_reopen_restores_section_across_restart(self):
+        for section in ("in_focus", "on_horizon", "inbox"):
+            with self.subTest(section=section):
+                expected_section = "in_focus" if section == "inbox" else section
+                with TestClient(app) as client:
+                    item = client.post("/items", json={
+                        "title": "Organized task", "type": "task", "section": section
+                    }).json()
+                    url = f"/items/{item['id']}"
+                    cleared = client.patch(url, json={"completed": True})
+                    self.assertEqual(cleared.status_code, 200, cleared.text)
+                    self.assertEqual(cleared.json()["previous_section"], expected_section)
+                    timestamp = cleared.json()["completed_at"]
+                    # Repeated completion and ordinary edits must not overwrite origin/history.
+                    self.assertEqual(client.patch(url, json={"completed": True}).json()["completed_at"], timestamp)
+                    self.assertEqual(client.patch(url, json={"title": "Edited task"}).json()["previous_section"], expected_section)
+                with TestClient(app) as client:
+                    reopened = client.patch(url, json={"completed": False})
+                    self.assertEqual(reopened.status_code, 200, reopened.text)
+                    self.assertEqual(reopened.json()["section"], expected_section)
+                    self.assertIsNone(reopened.json()["completed_at"])
+                    self.assertEqual(reopened.json()["created_at"], item["created_at"])
+
+    def test_inbox_does_not_replace_an_organized_return_section(self):
+        with TestClient(app) as client:
+            item = client.post("/items", json={
+                "title": "Organized task", "type": "task", "section": "on_horizon"
+            }).json()
+            url = f"/items/{item['id']}"
+            moved = client.patch(url, json={"section": "inbox"}).json()
+            self.assertEqual(moved["previous_section"], "on_horizon")
+            for _ in range(2):
+                cleared = client.patch(url, json={"completed": True}).json()
+                self.assertEqual(cleared["previous_section"], "on_horizon")
+                reopened = client.patch(url, json={"completed": False}).json()
+                self.assertEqual(reopened["section"], "on_horizon")
+                client.patch(url, json={"section": "inbox"})
+            # Explicit user organization is still allowed.
+            client.patch(url, json={"completed": True})
+            self.assertEqual(client.patch(url, json={"completed": False, "section": "inbox"}).json()["section"], "inbox")
+
+    def test_legacy_inbox_return_section_reopens_in_focus(self):
+        with TestClient(app) as client:
+            item = client.post("/items", json={
+                "title": "Legacy completed task", "type": "task", "section": "cleared"
+            }).json()
+            connection = database.get_connection()
+            try:
+                connection.execute("UPDATE items SET previous_section = 'inbox' WHERE id = ?", (item["id"],))
+                connection.commit()
+            finally:
+                connection.close()
+            reopened = client.patch(f"/items/{item['id']}", json={"completed": False})
+            self.assertEqual(reopened.json()["section"], "in_focus")
+
+    def test_explicit_reopen_destination_and_completion_validation(self):
+        with TestClient(app) as client:
+            task = client.post("/items", json={
+                "title": "Task", "type": "task", "section": "in_focus"
+            }).json()
+            url = f"/items/{task['id']}"
+            # Completion from the editor's section selector records the origin too.
+            self.assertEqual(client.patch(url, json={"section": "cleared"}).json()["previous_section"], "in_focus")
+            result = client.patch(url, json={"completed": False, "section": "on_horizon"})
+            self.assertEqual(result.json()["section"], "on_horizon")
+            self.assertEqual(client.patch(url, json={"completed": True}).json()["previous_section"], "on_horizon")
+            self.assertEqual(client.patch(url, json={"completed": False}).json()["section"], "on_horizon")
+            original = client.get(url).json()
+            for body in ({"completed": None}, {"completed": False, "section": "cleared"},
+                         {"completed": True, "section": "inbox"}, {"previous_section": "inbox"}):
+                self.assertEqual(client.patch(url, json=body).status_code, 422)
+                self.assertEqual(client.get(url).json(), original)
+            note = client.post("/items", json={"title": "Note"}).json()
+            self.assertEqual(client.patch(f"/items/{note['id']}", json={"completed": True}).status_code, 422)
+
+    def test_reopening_without_origin_falls_back_to_focus_and_preserves_order(self):
+        with TestClient(app) as client:
+            old = client.post("/items", json={
+                "title": "Completed without an origin", "type": "task", "section": "cleared"
+            }).json()
+            new = client.post("/items", json={"title": "New task", "type": "task"}).json()
+            self.assertIsNone(old["previous_section"])
+            reopened = client.patch(f"/items/{old['id']}", json={"completed": False}).json()
+            self.assertEqual(reopened["section"], "in_focus")
+            self.assertEqual([item["id"] for item in client.get("/items").json()], [new["id"], old["id"]])
+
     def test_upgrade_original_database_preserves_rows(self):
         connection = database.get_connection()
         try:
@@ -268,6 +354,7 @@ class ItemTests(unittest.TestCase):
                 self.assertEqual(item["title"], "Existing task")
                 self.assertIsNone(item["capture_id"])
                 self.assertIsNone(item["due_date"])
+                self.assertIsNone(item["previous_section"])
                 self.assertEqual(client.post("/items/1/reminders", json={"remind_text": "later"}).status_code, 201)
 
     def test_database_constraints_and_foreign_keys(self):

@@ -85,6 +85,7 @@ class ItemRead(ItemCreate):
     updated_at: datetime
     capture_id: int | None
     archived_at: datetime | None
+    previous_section: Literal["inbox", "in_focus", "on_horizon"] | None
 
 
 class ItemUpdate(DueFields):
@@ -95,15 +96,20 @@ class ItemUpdate(DueFields):
     type: ItemType | None = None
     section: ItemSection | None = None
     archived: bool | None = None
+    completed: bool | None = None
 
     @model_validator(mode="after")
     def validate_changes(self):
         # None is an omission default, but cannot explicitly clear required fields.
-        for field in ("title", "type", "section", "archived"):
+        for field in ("title", "type", "section", "archived", "completed"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         if self.title is not None:
             self.title = ItemCreate.validate_title(self.title)
+        if self.completed is True and self.section not in (None, "cleared"):
+            raise ValueError("A completed task must be in cleared")
+        if self.completed is False and self.section == "cleared":
+            raise ValueError("A reopened task cannot be in cleared")
         return self
 
 
