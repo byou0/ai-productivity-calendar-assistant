@@ -57,9 +57,7 @@ and navigation. API failure states preserve form input and allow retrying initia
 ## Checks
 
 ```powershell
-npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-Date tests use Node's built-in test runner, including timezone and daylight-saving
-cases. Browser visual/interaction checks are still required for the first UI pass.
+Browser visual/interaction checks are still required for the first UI pass.

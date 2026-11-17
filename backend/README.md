@@ -7,7 +7,6 @@ backend/
   schemas.py           Request/response validation
   api/                 HTTP routes for items, captures, and reminders
   repositories/        SQL operations and transactions
-  tests/               Automated tests using temporary databases
   experiments/         Standalone Google Calendar exploration
 ```
 
@@ -90,12 +89,6 @@ SQLite data is stored in `backend/productivity.sqlite3`, excluded from Git.
 Startup creates missing tables and applies the known additive schema upgrades
 transactionally, preserving existing item records. Other schema changes still
 require an explicit migration.
-
-Run integration tests against temporary databases:
-
-```powershell
-.\backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -p "test_*.py" -v
-```
 
 Google Calendar experiments and their instructions are in `experiments/google_calendar/`.
 
