@@ -39,7 +39,7 @@ export default function ItemEditor({ item, onClose, onSave, onDelete }) {
     event.preventDefault(); setBusy(true); setError('')
     try {
       const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(scheduleForm(item))
-      await onSave(item.id, { title: title.trim(), description: description || null, type, section, archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
+      await onSave(item.id, { title: title.trim(), description: description || null, type, ...(section !== item.section ? { section } : {}), archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
       onClose()
     } catch (error) { setError(error.message) }
     finally { setBusy(false) }

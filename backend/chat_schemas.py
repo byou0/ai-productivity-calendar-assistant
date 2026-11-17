@@ -1,0 +1,128 @@
+"""Persistent chat transport and the initial approved text/error envelope."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class ChatModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ConversationCreate(ChatModel):
+    client_conversation_id: UUID
+
+
+class MessageCreate(ChatModel):
+    client_message_id: UUID
+    text: str = Field(min_length=1, max_length=8000)
+    timezone: str = "UTC"
+    source: Literal["chat", "quick_capture"] = "chat"
+    interaction_id: UUID | None = None
+    control_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def control_pair(self):
+        if (self.interaction_id is None) != (self.control_id is None):
+            raise ValueError('Interaction and control IDs must be supplied together')
+        return self
+
+    @field_validator("text")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Message must not be blank")
+        return value  # Store original text, including whitespace.
+
+    @field_validator("timezone")
+    @classmethod
+    def known_timezone(cls, value):
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Use a valid IANA timezone") from None
+        return value
+
+
+class RetryRequest(ChatModel):
+    retry_request_id: UUID
+
+
+class TextBlock(ChatModel):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ErrorBlock(ChatModel):
+    type: Literal["error"] = "error"
+    code: str
+    message: str
+    retryable: bool
+
+
+class ActionResultBlock(ChatModel):
+    type: Literal['action_result'] = 'action_result'
+    action_id: str
+    operation: str
+    status: Literal['succeeded', 'failed', 'pending_confirmation', 'cancelled']
+    summary: str
+    resource_kind: Literal['item', 'reminder']
+    resource_id: int | None = None
+    before: dict | None = None
+    after: dict | None = None
+    assumptions: list[dict] = []
+    error: dict | None = None
+    controls: list[dict] = []
+
+
+class InteractionBlock(ChatModel):
+    type: Literal['interaction'] = 'interaction'
+    interaction_id: str
+    kind: Literal['confirmation', 'clarification']
+    status: Literal['pending', 'resolved', 'cancelled', 'expired']
+    question: str
+    controls: list[dict]
+    known_intent: str | None = None
+    missing_fields: list[str] = []
+    preview: list[dict] = []
+
+
+class AssistantTurn(ChatModel):
+    schema_version: Literal["1.0"] = "1.0"
+    conversation_id: UUID
+    turn_id: UUID
+    message_id: UUID
+    source_capture_id: int | None = None
+    blocks: list[Annotated[TextBlock | ErrorBlock | ActionResultBlock | InteractionBlock, Field(discriminator="type")]]
+
+
+class ChatMessage(ChatModel):
+    client_message_id: UUID
+    id: UUID
+    turn_id: UUID
+    role: Literal["user", "assistant"]
+    text: str
+    created_at: datetime
+    status: Literal["processing", "succeeded", "failed"]
+    attempt: int
+    envelope: AssistantTurn | None
+
+
+class ConversationSummary(ChatModel):
+    id: UUID
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationDetail(ConversationSummary):
+    messages: list[ChatMessage]
+
+
+class TurnResponse(ChatModel):
+    status: Literal["processing", "succeeded", "failed"]
+    user_message: ChatMessage
+    assistant_message: ChatMessage

@@ -15,22 +15,31 @@ async function request(path, { signal, method = 'GET', body } = {}) {
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     const detail = data?.detail
-    throw new Error(Array.isArray(detail)
+    const error = new Error(Array.isArray(detail)
       ? detail.map((entry) => entry.msg).join('. ')
-      : typeof detail === 'string' ? detail : `The request could not be completed (${response.status}).`)
+      : typeof detail === 'string' ? detail : detail?.message || `The request could not be completed (${response.status}).`)
+    error.status = response.status
+    error.code = detail?.code
+    throw error
   }
   return response.status === 204 ? null : response.json()
 }
 
 export const api = {
+  conversations: (signal) => request('/chat/conversations', { signal }),
+  createConversation: (id) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id } }),
+  conversation: (id, signal) => request(`/chat/conversations/${id}`, { signal }),
+  deleteConversation: (id) => request(`/chat/conversations/${id}`, { method: 'DELETE' }),
+  sendMessage: (id, body) => request(`/chat/conversations/${id}/messages`, { method: 'POST', body }),
+  retryTurn: (id, turnId, retryId) => request(`/chat/conversations/${id}/turns/${turnId}/retry`, { method: 'POST', body: { retry_request_id: retryId } }),
   items: (archived = false, signal) => request(`/items?archived=${archived}`, { signal }),
   createItem: (body) => request('/items', { method: 'POST', body }),
   updateItem: (id, body) => request(`/items/${id}`, { method: 'PATCH', body }),
-  deleteItem: (id) => request(`/items/${id}`, { method: 'DELETE' }),
+  deleteItem: (id, revision) => request(`/items/${id}${revision ? `?expected_revision=${encodeURIComponent(revision)}` : ''}`, { method: 'DELETE' }),
   capture: (text) => request('/captures', { method: 'POST', body: { text } }),
   getCapture: (id, signal) => request(`/captures/${id}`, { signal }),
   reminders: (id, signal) => request(`/items/${id}/reminders`, { signal }),
   createReminder: (id, body) => request(`/items/${id}/reminders`, { method: 'POST', body }),
   updateReminder: (id, body) => request(`/reminders/${id}`, { method: 'PATCH', body }),
-  deleteReminder: (id) => request(`/reminders/${id}`, { method: 'DELETE' }),
+  deleteReminder: (id, revision) => request(`/reminders/${id}${revision ? `?expected_revision=${encodeURIComponent(revision)}` : ''}`, { method: 'DELETE' }),
 }

@@ -79,6 +79,8 @@ class ItemCreate(DueFields):
 
 
 class ItemRead(ItemCreate):
+    revision: str
+    section_origin: Literal['explicit', 'inferred', 'default']
     id: int
     completed_at: datetime | None
     created_at: datetime
@@ -97,6 +99,7 @@ class ItemUpdate(DueFields):
     section: ItemSection | None = None
     archived: bool | None = None
     completed: bool | None = None
+    expected_revision: str | None = None
 
     @model_validator(mode="after")
     def validate_changes(self):
@@ -142,6 +145,18 @@ class ReminderFields(BaseModel):
     remind_window_start: date | None = None
     remind_window_end: date | None = None
     remind_text: str | None = None
+    timezone: str | None = None
+
+    @field_validator('timezone')
+    @classmethod
+    def known_timezone(cls, value):
+        if value is not None:
+            from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError('Use a valid IANA timezone') from None
+        return value
 
     _dates = field_validator("remind_date", "remind_window_start", "remind_window_end", mode="before")(calendar_date)
     _instant = field_validator("remind_at")(utc_instant)
@@ -155,6 +170,7 @@ class ReminderCreate(ReminderFields):
 
 class ReminderUpdate(ReminderFields):
     status: Literal["pending", "dismissed"] | None = None
+    expected_revision: str | None = None
 
     @model_validator(mode="after")
     def validate_status(self):
@@ -164,10 +180,26 @@ class ReminderUpdate(ReminderFields):
 
 
 class ReminderRead(ReminderCreate):
+    revision: str
+    legacy_unresolved: bool
     id: int
     item_id: int
     status: Literal["pending", "delivered", "dismissed"]
     created_at: datetime
     updated_at: datetime
+
+
+class ScheduledReminderCreate(ReminderCreate):
+    timezone: str
+    remind_date: date | None = Field(default=None, description='Specific calendar date for a fully valid sticky reminder. If the user names a day without a time, use this field immediately; no time clarification needed.')
+    remind_at: datetime | None = Field(default=None, description='Exact timed reminder only when a time is actually specified or reliably established. Otherwise use remind_date for a known date.')
+
+    @model_validator(mode='after')
+    def strict_schedule(self):
+        if (self.remind_date is None) == (self.remind_at is None):
+            raise ValueError('Choose exactly one reminder date or exact time')
+        if self.remind_window_start is not None or self.remind_window_end is not None:
+            raise ValueError('Flexible reminders require clarification, not a scheduled notification')
+        return self
 
 
