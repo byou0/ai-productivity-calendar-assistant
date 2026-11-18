@@ -36,6 +36,9 @@ token.pkl
 *.p12
 *.pfx
 
+# Local offline verification tests
+/tests/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

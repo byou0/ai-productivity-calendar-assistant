@@ -7,7 +7,7 @@ export default function Sidebar({ page, onNavigate, items }) {
     { id: 'inbox', label: 'Thought Inbox', icon: 'inbox', count: open.filter((item) => item.section === 'inbox').length },
     { id: 'tasks', label: 'Tasks', icon: 'tasks', count: open.filter((item) => item.type === 'task').length },
     { id: 'calendar', label: 'Calendar', icon: 'calendar' },
-    { id: 'chat', label: 'AI Chat', icon: 'chat', soon: true },
+    { id: 'chat', label: 'AI Chat', icon: 'chat' },
     { id: 'archive', label: 'Archive', icon: 'archive' },
   ]
   return <aside className="sidebar">

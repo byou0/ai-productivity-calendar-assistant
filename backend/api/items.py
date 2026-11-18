@@ -1,10 +1,10 @@
 """HTTP endpoints for item creation and retrieval."""
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import ValidationError
 
 from backend.repositories import items as item_repository
 from backend.schemas import ItemCreate, ItemRead, ItemUpdate, ItemSection, ItemType
+from backend.api.mutations import manual
 
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/items", tags=["items"])
 
 @router.post("", response_model=ItemRead, status_code=201)
 def create_item_endpoint(item: ItemCreate):
-    return item_repository.create_item(item)
+    return manual('create_item', item.model_dump(exclude_unset=True, mode='json'))
 
 
 @router.get("", response_model=list[ItemRead])
@@ -31,19 +31,12 @@ def get_item_endpoint(item_id: int):
 
 @router.patch("/{item_id}", response_model=ItemRead)
 def update_item_endpoint(item_id: int, update: ItemUpdate):
-    try:
-        item = item_repository.update_item(item_id, update)
-    except ValidationError as error:
-        raise HTTPException(status_code=422, detail=error.errors(include_context=False)) from error
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
-    return item
+    return manual('update_item', update.model_dump(exclude_unset=True, mode='json'), item_id)
 
 
 @router.delete("/{item_id}", status_code=204)
-def delete_item_endpoint(item_id: int):
-    if not item_repository.delete_item(item_id):
-        raise HTTPException(status_code=404, detail="Item not found")
+def delete_item_endpoint(item_id: int, expected_revision: str | None = None):
+    manual('delete_item', {'expected_revision': expected_revision}, item_id)
     return Response(status_code=204)
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api/client'
 import Sidebar from './components/Sidebar'
+import ChatPage from './components/ChatPage'
 import QuickCapture from './components/QuickCapture'
 import ItemList from './components/ItemList'
 import ItemEditor from './components/ItemEditor'
@@ -11,6 +12,7 @@ import { completionPatch, filterTasks, itemsInSection, sortItems } from './utils
 import './App.css'
 
 const pages = {
+  chat: { title: 'AI Chat', subtitle: 'Work through an idea. Pick up where you left off.' },
   overview: { title: 'Overview', subtitle: 'Your priorities, thoughts, and upcoming deadlines.' },
   inbox: { title: 'Thought Inbox', subtitle: 'Nothing needs to be perfectly formed. Start here, sort it out later.' },
   tasks: { title: 'Your tasks', subtitle: 'What matters now, what can wait, and what you’ve already cleared.' },
@@ -19,7 +21,7 @@ const pages = {
 }
 
 function currentPage() {
-  const hash = window.location.hash.slice(1)
+  const hash = window.location.hash.slice(1).split('/')[0]
   return pages[hash] ? hash : 'overview'
 }
 
@@ -82,7 +84,7 @@ export default function App() {
     setNotice(null)
     const before = items.find((item) => item.id === id)
     const version = viewVersion.current
-    const saved = await api.updateItem(id, body)
+    const saved = await api.updateItem(id, { ...body, expected_revision: before?.revision })
     upsert(saved)
     // A slow response must not retain a row in a view the user already left.
     if (version === viewVersion.current) {
@@ -118,7 +120,7 @@ export default function App() {
 
   async function deleteItem(id) {
     setNotice(null)
-    await api.deleteItem(id)
+    await api.deleteItem(id, items.find((item) => item.id === id)?.revision)
     setItems((current) => current.filter((item) => item.id !== id))
     setRetainedCompletions((current) => { const next = { ...current }; delete next[id]; return next })
     setNotice({ message: 'Item deleted. Any original capture has been kept.' })
@@ -139,9 +141,10 @@ export default function App() {
   return <div className="app-shell">
     <Sidebar page={page} onNavigate={navigate} items={items} />
     <div className="app-main">
-      <header className="topbar"><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'tasks' ? 'Tasks' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : 'Calendar'}</strong></div><div className="topbar-right"><label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || !ready} onChange={(e) => setQuery(e.target.value)} /></label></div></header>
+      <header className="topbar"><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'tasks' ? 'Tasks' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : 'Calendar'}</strong></div><div className="topbar-right"><label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label></div></header>
       <main className="workspace-content">
         <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1>{pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}</div>
+        <div hidden={page === 'chat'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         <div hidden={page === 'calendar' || page === 'archive'}><QuickCapture onCreate={create} disabled={!ready || loading} /></div>
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
@@ -158,6 +161,8 @@ export default function App() {
           {page === 'archive' && <div className="list-page"><ItemList {...listProps} title="Your archive" subtitle="Open an item and uncheck Keep in Archive to restore it." icon="archive" items={archive} showSection emptyText={query ? 'No matching archived items.' : 'Useful notes and past intentions can live here.'} /></div>}
           {page === 'calendar' && <div className="calendar-page"><DayTimeline items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} full /><div className="calendar-explanation"><Icon name="calendar" size={30} /><h2>Room for your calendar.</h2><p>For now, this view shows your saved task deadlines. A deadline marker tells you when something is due, not how long it takes.</p><p>Google Calendar events will join the timeline when the calendar connection is available. Unscheduled thoughts stay unscheduled.</p></div></div>}
         </>}
+        </div>
+        <ChatPage active={page === 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
       </main>
     </div>
     {selected && <ItemEditor key={selected.id} item={selected} onClose={() => setSelectedId(null)} onSave={updateItem} onDelete={deleteItem} />}

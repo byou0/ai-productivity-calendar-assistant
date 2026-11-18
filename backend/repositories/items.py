@@ -1,6 +1,7 @@
 """SQL operations for items and their lifecycle transitions."""
 
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from backend.database import get_connection
 from backend.schemas import ItemCreate, ItemUpdate
@@ -24,7 +25,8 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     fields = item.model_dump(mode="json")
     fields.update(
         completed_at=now if item.section == "cleared" else None,
-        created_at=now, updated_at=now, capture_id=capture_id,
+        created_at=now, updated_at=now, capture_id=capture_id, revision=uuid4().hex,
+        section_origin="explicit" if "section" in item.model_fields_set else "default",
     )
     # Column names come only from the validated, fixed schema and server fields.
     columns = ", ".join(fields)
@@ -37,18 +39,22 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     ).fetchone())
 
 
-def create_item(item: ItemCreate) -> dict:
+def create_item(item: ItemCreate, connection=None) -> dict:
     """Insert one item and return its saved database row as a dictionary."""
-    connection = get_connection()
+    owned = connection is None
+    connection = connection or get_connection()
     try:
         result = insert_item(connection, item)
-        connection.commit()
+        if owned:
+            connection.commit()
         return result
     except Exception:
-        connection.rollback()
+        if owned:
+            connection.rollback()
         raise
     finally:
-        connection.close()
+        if owned:
+            connection.close()
 
 
 def list_items(section: str | None = None, item_type: str | None = None,
@@ -71,17 +77,23 @@ def list_items(section: str | None = None, item_type: str | None = None,
         connection.close()
 
 
-def update_item(item_id: int, update: ItemUpdate) -> dict | None:
+def update_item(item_id: int, update: ItemUpdate, connection=None) -> dict | None:
     """Validate the merged item and save its changes atomically."""
-    connection = get_connection()
+    owned = connection is None
+    connection = connection or get_connection()
     try:
         # Reserve the write transaction before reading to avoid a stale merge.
-        connection.execute("BEGIN IMMEDIATE")
+        if owned:
+            connection.execute("BEGIN IMMEDIATE")
         row = connection.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         if row is None:
             return None
         existing = dict(row)
         changes = update.model_dump(exclude_unset=True, mode="json")
+        expected = changes.pop("expected_revision", None)
+        if expected is not None and expected != existing["revision"]:
+            from backend.services.records import RecordConflict
+            raise RecordConflict("This record changed. Reload it before saving.")
         if not changes:
             return existing
         archived = changes.pop("archived", None)
@@ -99,7 +111,9 @@ def update_item(item_id: int, update: ItemUpdate) -> dict | None:
             (existing["completed_at"] or now) if validated.section == "cleared" else None
         )
         fields = validated.model_dump(mode="json")
-        fields.update(completed_at=completed_at, updated_at=now)
+        fields.update(completed_at=completed_at, updated_at=now, revision=uuid4().hex)
+        if "section" in changes:
+            fields["section_origin"] = "explicit"
         if existing["section"] != "cleared" and validated.section == "cleared":
             fields["previous_section"] = task_return_section(existing)
         elif existing["section"] in TASK_SECTIONS and validated.section == "inbox":
@@ -114,27 +128,34 @@ def update_item(item_id: int, update: ItemUpdate) -> dict | None:
         result = dict(connection.execute(
             "SELECT * FROM items WHERE id = ?", (item_id,)
         ).fetchone())
-        connection.commit()
+        if owned:
+            connection.commit()
         return result
     except Exception:
-        connection.rollback()
+        if owned:
+            connection.rollback()
         raise
     finally:
-        connection.close()
+        if owned:
+            connection.close()
 
 
-def delete_item(item_id: int) -> bool:
+def delete_item(item_id: int, connection=None) -> bool:
     """Delete an item, returning whether a record existed."""
-    connection = get_connection()
+    owned = connection is None
+    connection = connection or get_connection()
     try:
         cursor = connection.execute("DELETE FROM items WHERE id = ?", (item_id,))
-        connection.commit()
+        if owned:
+            connection.commit()
         return cursor.rowcount > 0
     except Exception:
-        connection.rollback()
+        if owned:
+            connection.rollback()
         raise
     finally:
-        connection.close()
+        if owned:
+            connection.close()
 
 
 def get_item(item_id: int) -> dict | None:
