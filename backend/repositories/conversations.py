@@ -212,6 +212,7 @@ def claim_retry(conversation_id, turn_id, retry_request_id):
 
 
 def provider_history(turn):
+    from backend.ai import context
     with closing(get_connection()) as connection:
         # Include completed exchanges and this request, never error text or later messages.
         rows = connection.execute(
@@ -221,19 +222,26 @@ def provider_history(turn):
             (turn["conversation_id"], turn["user_message_id"]),
         ).fetchall()
         history = []
+        executions_by_turn, actions_by_turn = {}, {}
+        for execution in connection.execute('''SELECT e.* FROM chat_tool_executions e
+            JOIN chat_turns t ON t.id=e.turn_id WHERE t.conversation_id=?
+            AND t.status='succeeded' AND e.attempt=t.attempt ORDER BY e.sequence''', (turn['conversation_id'],)):
+            executions_by_turn.setdefault(execution['turn_id'], []).append(execution)
+        for action in connection.execute('''SELECT a.turn_id,a.result FROM agent_actions a
+            JOIN chat_turns t ON t.id=a.turn_id WHERE t.conversation_id=?
+            AND t.status='succeeded' AND a.status!='planned' ORDER BY a.sequence''', (turn['conversation_id'],)):
+            actions_by_turn.setdefault(action['turn_id'], []).append(action)
         for row in rows:
             if row["role"] == "assistant":
-                for execution in connection.execute(
-                    "SELECT * FROM chat_tool_executions WHERE turn_id = ? AND attempt = ? ORDER BY sequence",
-                    (row["turn_id"], row["attempt"]),
-                ):
+                for execution in executions_by_turn.get(row['turn_id'], []):
                     history.extend([
-                        {"type": "function_call", "call_id": execution["call_id"], "name": execution["name"], "arguments": execution["arguments"]},
-                        {"type": "function_call_output", "call_id": execution["call_id"], "output": execution["result"]},
+                        {"type": "function_call", "call_id": execution["call_id"], "name": execution["name"], "arguments": context.arguments(execution["arguments"])},
+                        {"type": "function_call_output", "call_id": execution["call_id"], "output": context.tool_result(execution["result"])},
                     ])
-                saved_actions = connection.execute("SELECT result FROM agent_actions WHERE turn_id=? AND status!='planned' ORDER BY sequence", (row['turn_id'],)).fetchall()
+                saved_actions = actions_by_turn.get(row['turn_id'], [])
                 if saved_actions:
-                    history.append({'role': 'developer', 'content': 'Authoritative persisted action outcomes for this exchange: ' + json.dumps([json.loads(action['result']) for action in saved_actions if action['result']])})
+                    outcomes = [json.loads(action['result']) for action in saved_actions if action['result']]
+                    history.append({'role': 'developer', 'content': 'Authoritative persisted action outcomes for this exchange: ' + (context.dumps(context.project(outcomes)) if context.enabled() else json.dumps(outcomes))})
             history.append({"role": row["role"], "content": row["text"]})
         return history
 

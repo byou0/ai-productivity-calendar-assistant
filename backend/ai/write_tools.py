@@ -3,6 +3,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from backend.schemas import ItemCreate, ScheduledReminderCreate
+from backend.ai.context import compact_schema
 
 
 class StrictModel(BaseModel):
@@ -120,9 +121,9 @@ def definitions():
                     if isinstance(entry, dict):
                         strict(entry)
         return schema
-    return [{'type': 'function', 'name': name, 'description': DESCRIPTIONS[name],
+    return compact_schema([{'type': 'function', 'name': name, 'description': DESCRIPTIONS[name],
              'strict': True, 'parameters': strict(model.model_json_schema())}
-            for name, model in MODELS.items()]
+            for name, model in MODELS.items()])
 
 
 def changes_dict(changes):

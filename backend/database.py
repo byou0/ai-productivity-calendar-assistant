@@ -183,6 +183,16 @@ def initialize_database() -> None:
             turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
             kind TEXT NOT NULL, status TEXT NOT NULL, question TEXT NOT NULL, payload TEXT NOT NULL,
             created_at TEXT NOT NULL, expires_at TEXT, resolved_by TEXT)''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS ai_turn_usage (
+            turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            attempt INTEGER NOT NULL, created_at TEXT NOT NULL, metrics TEXT NOT NULL,
+            PRIMARY KEY(turn_id,attempt))''')
+        for table in ('ai_request_usage', 'ai_tool_usage'):
+            conn.execute(f'''CREATE TABLE IF NOT EXISTS {table} (
+                id TEXT PRIMARY KEY, turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+                attempt INTEGER NOT NULL, metrics TEXT NOT NULL)''')
+            conn.execute(f'CREATE INDEX IF NOT EXISTS idx_{table}_turn ON {table}(turn_id,attempt)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_interactions_conversation_status ON agent_interactions(conversation_id,status,created_at)')
         conn.commit()
     except Exception:
         conn.rollback()

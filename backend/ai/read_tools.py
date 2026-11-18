@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from backend.repositories import items, reminders
 from backend.repositories import agent_reads
 from backend.schemas import ItemSection, ItemType, calendar_date
+from backend.ai.context import compact_schema
 
 
 MAX_CALLS = 10
@@ -89,7 +90,7 @@ def tool_definitions():
             value.pop("default", None)
         definitions.append({"type": "function", "name": name,
                             "description": DESCRIPTIONS[name], "parameters": schema, "strict": True})
-    return definitions
+    return compact_schema(definitions)
 
 
 def local_bounds(start, end, timezone):
@@ -125,9 +126,10 @@ def execute(name, arguments, timezone):
     return {"ok": True, "data": result}
 
 
-def bounded_result(result):
+def bounded_result(result, *, return_size=False):
     """Never silently truncate original text or give the model malformed JSON."""
     encoded = json.dumps(result, ensure_ascii=True)
+    raw_size = len(encoded)
     if len(encoded) > MAX_RESULT_CHARS:
-        return json.dumps({"ok": False, "error": {"code": "result_too_large", "message": "Result exceeds the text budget. Narrow the query or reduce the page limit. Full record text was not returned."}})
-    return encoded
+        encoded = json.dumps({"ok": False, "error": {"code": "result_too_large", "message": "Result exceeds the text budget. Narrow the query or reduce the page limit. Full record text was not returned."}})
+    return (encoded, raw_size) if return_size else encoded

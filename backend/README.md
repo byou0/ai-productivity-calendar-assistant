@@ -233,5 +233,96 @@ fails after a successful write. No enabled Undo control is shown.
 Classification, ambiguity detection, and semantic high-impact assessment remain
 model behaviors. Backend deletion/count gates, revisions, consent controls, schema
 validation, transactional journaling and retry locking are enforced independently.
-All private design history stays in the ignored `dev-log/` directory; offline and
-live synthetic verification scripts stay in the ignored local tests directories.
+
+## AI usage and efficiency (Week 4A)
+
+Restart the backend to create the additive `ai_turn_usage`, `ai_request_usage`,
+and `ai_tool_usage` tables. They contain numeric counts/timing and allowlisted tool
+names, never message text, API keys, arguments, resource snapshots or tool payloads.
+Existing conversation/journal storage still retains the content needed for recovery.
+Optional `AI_USAGE_LOG=1` emits content-free turn summaries through the
+`dehaze.ai.usage` logger. No diagnostic frontend or public endpoint is added.
+
+Inspect a saved turn locally:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m backend.ai.usage --turn "paste-turn-uuid"
+```
+
+Request metrics include provider-reported input, cached input, output and total
+tokens; phase/iteration, latency, input/schema character counts and proposed tool
+calls. Turn metrics aggregate requests, actual/proposed tool calls, tool iterations,
+raw/sent result sizes, reuse and processing latency. Cached input is a subset of
+input, not an additional charge/count. Uncached input is input minus known cached
+input. Missing provider usage stays null in request rows and is explicitly counted
+in aggregate completeness fields; failed requests are not assumed free. Turn timing
+starts after submission acceptance and excludes browser/network transport and the
+diagnostic persistence write. Diagnostics failure never changes action outcomes.
+
+Model-facing payloads now compact null resource fields (absence means null), JSON
+whitespace, and redundant before/after values. `previous_values` retains every
+changed old value, including nulls; full SQLite journals and UI envelopes stay intact.
+PATCH assignments and pending controls/revisions are never pruned. Every user and
+assistant message and ordered historical read result remains available to the model;
+there is no lossy summary, selective transcript dropping, or automatic truncation.
+History reconstruction batches three SELECTs rather than querying per old turn.
+
+Identical reads within a turn can return a reference to the already-present result,
+but the backend first performs the read again and compares its complete result.
+Concurrent edits/new matches therefore prevent reuse. Full bounded results remain
+persisted; references are not reused across turns or retries. Errors/oversized
+results are not represented as successful cache hits.
+
+The policy is consolidated and placed in a stable leading developer message; current
+clock/timezone state comes later. Planning still advertises all 13 tools, preserving
+model-directed selection. Schema titles are removed, while properties/constraints
+and descriptions remain. The separate post-commit summary keeps its authoritative
+result but omits unused tool schemas. `prompt_cache_key` is a stable non-personal
+policy/schema hash; cache benefits are measured, not assumed. `store=False` remains.
+No provider-managed conversation/previous-response chaining is introduced: it would
+not eliminate billed historical context and would complicate local recovery/state.
+
+The original 80,000-character conversation budget is preserved independently of
+the moved policy prefix. Very long threads still reach that explicit guard; full
+SQLite history is retained. Prompt caching cannot guarantee latency/cost savings,
+and changing the final summary's tool set can change cache reuse. Context growth,
+large individual notes, existing pagination limits and unbounded pending-interaction
+accumulation remain scaling concerns for later measured work.
+
+### Access usage statistics while testing
+
+1. In the repository-root `.env`, set `AI_USAGE_LOG=1`.
+2. Restart the FastAPI backend. After each Chat reply (including failures), its
+   terminal prints an `ai_turn_usage` JSON summary with the `turn_id`.
+3. Copy that turn ID and run the diagnostic command above from the repository root.
+   `turns` contains aggregate statistics per attempt, `requests` contains individual
+   OpenAI requests, and `tools` contains content-free tool sizes/timings.
+
+Logging is optional: statistics are persisted even with `AI_USAGE_LOG=0`. Without
+terminal logs, find `user_message.turn_id` in the Chat submission response through
+the browser's Network developer tools. The conversation ID in the address bar is
+different from the turn ID. Data is saved after an attempt finishes; retry attempts
+have separate entries. Totals for an attempt already include its requests, so do
+not add those aggregates to individual request totals again.
+
+### Estimating model costs
+
+Token usage can be multiplied by the applicable model's current rates. Cached
+input is a subset of total input; do not charge it at both rates. Cache-write
+premiums, processing tier, model changes and missing usage affect the estimate.
+The current diagnostics record cached reads but do not yet record cache-write
+tokens or pricing/tier metadata, and do not calculate USD costs automatically.
+Therefore a simple three-rate calculation is approximate, not an invoice total.
+
+For Standard GPT-6 Luna, rates checked November 18, 2026 are $0.10 per million
+ordinary input tokens, $0.01 cached input, $0.125 default 30-minute cache writes,
+and $0.50 output. If I is total input, C cached reads, W cache writes and O output:
+
+```text
+estimated USD = ((I - C - W) * 0.10 + C * 0.01 + W * 0.125 + O * 0.50) / 1,000,000
+```
+
+Use the [official model pricing](https://developers.openai.com/api/docs/models/gpt-6-luna)
+and [pricing details](https://developers.openai.com/api/docs/pricing) when calculating;
+rates/tiers can change. Sum all attempts to include paid retries. Requests with
+missing usage remain unknown and should not be treated as zero cost.

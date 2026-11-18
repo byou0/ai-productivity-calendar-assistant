@@ -69,7 +69,7 @@ Retries can incur another API request. No API key is sent to or stored in the br
 
 The text/error block renderer and shared API support future compact Quick Capture
 conversations. That interface, full resource widgets, and Undo are not enabled
-in this milestone. Architecture decisions are maintained in the local development log.
+in this milestone.
 
 Use Delete chat in the selected conversation's header to permanently remove it.
 Confirming removes its saved messages and local draft; tasks, notes, captures, and
