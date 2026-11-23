@@ -193,6 +193,8 @@ def initialize_database() -> None:
                 attempt INTEGER NOT NULL, metrics TEXT NOT NULL)''')
             conn.execute(f'CREATE INDEX IF NOT EXISTS idx_{table}_turn ON {table}(turn_id,attempt)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_interactions_conversation_status ON agent_interactions(conversation_id,status,created_at)')
+        from backend.repositories.calendar import initialize as initialize_calendar
+        initialize_calendar(conn)
         conn.commit()
     except Exception:
         conn.rollback()
