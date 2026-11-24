@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from backend.database import get_connection
 from backend.repositories.items import insert_item
 from backend.schemas import CaptureCreate, ItemCreate
+from backend.organization import project
 
 
 def create_capture(capture: CaptureCreate) -> dict:
@@ -40,6 +41,6 @@ def get_capture(capture_id: int) -> dict | None:
         items = connection.execute(
             "SELECT * FROM items WHERE capture_id = ? ORDER BY id", (capture_id,)
         ).fetchall()
-        return {"capture": dict(row), "items": [dict(item) for item in items]}
+        return {"capture": dict(row), "items": [project(item) for item in items]}
     finally:
         connection.close()

@@ -5,6 +5,7 @@ from contextlib import closing
 from backend.database import get_connection
 from backend.repositories import items, reminders
 from backend.schemas import ItemCreate, ItemUpdate, ReminderUpdate, ScheduledReminderCreate
+from backend.organization import project
 
 
 class RecordConflict(ValueError):
@@ -15,16 +16,16 @@ class RecordNotFound(ValueError):
     pass
 
 
-def snapshot(connection, kind, record_id):
+def snapshot(connection, kind, record_id, timezone_name=None):
     table = {'item': 'items', 'reminder': 'reminders'}[kind]
     row = connection.execute(f'SELECT * FROM {table} WHERE id = ?', (record_id,)).fetchone()
-    return dict(row) if row else None
+    return project(row, timezone_name) if row and kind == 'item' else dict(row) if row else None
 
 
 def mutate(connection, operation, data, record_id=None, expected_revision=None,
-           section_origin='explicit', capture_id=None, classification_reason='none'):
+           section_origin='explicit', capture_id=None, classification_reason='none', timezone_name=None):
     kind = 'reminder' if operation.endswith('reminder') else 'item'
-    before = snapshot(connection, kind, record_id) if record_id else None
+    before = snapshot(connection, kind, record_id, timezone_name) if record_id else None
     if operation.startswith(('update_', 'delete_')):
         if before is None:
             raise RecordNotFound('The record no longer exists.')
@@ -35,11 +36,13 @@ def mutate(connection, operation, data, record_id=None, expected_revision=None,
     elif operation == 'update_item':
         changes = dict(data)
         changes.pop('expected_revision', None)
-        if 'section' in changes and section_origin != 'explicit' and before['section_origin'] == 'explicit':
+        if section_origin != 'explicit':
+            changes.pop('section_mode', None)
+        if 'section' in changes and section_origin != 'explicit' and before['section_mode'] == 'manual':
             changes.pop('section')
         if 'section' in changes and section_origin != 'explicit' and classification_reason != 'urgency' and not any(key.startswith('due_') for key in changes):
             changes.pop('section')
-        after = items.update_item(record_id, ItemUpdate.model_validate(changes), connection)
+        after = items.update_item(record_id, ItemUpdate.model_validate(changes), connection, timezone_name)
     elif operation == 'delete_item':
         items.delete_item(record_id, connection)
         after = None
@@ -68,18 +71,20 @@ def mutate(connection, operation, data, record_id=None, expected_revision=None,
     if after is not None and kind == 'item' and ('section' in data or operation == 'create_item'):
         origin = section_origin if not before or before['section_origin'] != 'explicit' or section_origin == 'explicit' else 'explicit'
         connection.execute('UPDATE items SET section_origin=? WHERE id=?', (origin, after['id']))
-        after = snapshot(connection, kind, after['id'])
+        if section_origin != 'explicit' and (operation == 'create_item' or before['section_mode'] != 'manual'):
+            connection.execute("UPDATE items SET section_mode='automatic' WHERE id=?", (after['id'],))
+        after = snapshot(connection, kind, after['id'], timezone_name)
     if after is not None and kind == 'reminder':
         unresolved = not (bool(after['remind_date']) ^ bool(after['remind_at'])) or not after['timezone']
         connection.execute('UPDATE reminders SET legacy_unresolved=? WHERE id=?', (int(unresolved), after['id']))
         after = snapshot(connection, kind, after['id'])
-    return before, after
+    return before, project(after, timezone_name) if after is not None and kind == 'item' else after
 
 
-def manual(operation, data=None, record_id=None):
+def manual(operation, data=None, record_id=None, timezone_name=None):
     values = data or {}
     expected = values.get('expected_revision')
     with closing(get_connection()) as connection, connection:
         connection.execute('BEGIN IMMEDIATE')
-        origin = 'explicit' if 'section' in values else 'default'
-        return mutate(connection, operation, values, record_id, expected, section_origin=origin)[1]
+        origin = 'explicit' if 'section' in values or 'section_mode' in values else 'default'
+        return mutate(connection, operation, values, record_id, expected, section_origin=origin, timezone_name=timezone_name)[1]

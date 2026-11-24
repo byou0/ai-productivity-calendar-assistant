@@ -8,11 +8,16 @@ from backend.api.items import router
 from backend.api.captures import router as captures_router
 from backend.api.reminders import router as reminders_router
 from backend.api.chat import router as chat_router
+from backend.api.calendar import router as calendar_router
+from backend.services.calendar_errors import CalendarFailure
+from fastapi.responses import JSONResponse
+from backend.services.calendar_logging import install as install_calendar_log_filter
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize once per application startup, preserving saved rows.
     initialize_database()
+    install_calendar_log_filter()
     yield
 
 
@@ -21,6 +26,25 @@ app.include_router(router)
 app.include_router(captures_router)
 app.include_router(reminders_router)
 app.include_router(chat_router)
+app.include_router(calendar_router)
+
+
+@app.middleware('http')
+async def calendar_response_headers(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith('/calendar/'):
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+@app.exception_handler(CalendarFailure)
+async def calendar_failure_handler(request, error):
+    headers = {'Cache-Control': 'no-store'}
+    if error.retry_after is not None:
+        headers['Retry-After'] = str(error.retry_after)
+    return JSONResponse(status_code=error.status, headers=headers,
+                        content={'detail': {'code': error.code, 'message': error.message, 'retryable': error.retryable}})
 
 
 app.add_middleware(

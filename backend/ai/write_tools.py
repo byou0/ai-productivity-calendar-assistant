@@ -3,6 +3,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from backend.schemas import ItemCreate, ScheduledReminderCreate
+from backend.ai.context import compact_schema
 
 
 class StrictModel(BaseModel):
@@ -27,7 +28,7 @@ class CreateItem(Action):
     section_origin: Literal['explicit', 'inferred', 'default']
 
 
-ItemField = Literal['title', 'description', 'type', 'section', 'completed', 'archived',
+ItemField = Literal['title', 'description', 'type', 'section', 'section_mode', 'completed', 'archived',
                     'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text']
 ReminderField = Literal['remind_date', 'remind_at', 'remind_text', 'timezone', 'status']
 
@@ -95,10 +96,10 @@ MODELS = {'create_item': CreateItem, 'update_item': UpdateItem, 'delete_item': I
           'delete_reminder': ReminderTarget, 'request_clarification': Clarification,
           'resolve_interaction': Resolve}
 DESCRIPTIONS = {
-    'create_item': 'Propose creating a task/note. Choose section contextually: unresolved ideas inbox; near-term/urgent work in_focus; activities explicitly intended for a later period on_horizon unless the user indicates immediate work; only completed tasks cleared. Do not imagine urgency just because starting earlier could help. Respect explicit sections. Include consequential assumptions/provenance; never invent deadlines. action_key is stable within this request. Proposals are NOT yet persisted items: backend executes the whole plan after planning finishes.',
-    'update_item': 'Propose editing a previously retrieved item using its actual revision. Typed field assignments preserve omitted fields; null clears nullable fields. Clear conflicting schedule precision fields explicitly. Include a newly inferred section only when deadline/urgency changes; explicit prior sections are protected. Lifecycle uses completed/archived booleans. No mutation occurs until backend finalizes the whole plan.',
+    'create_item': 'Propose creating a task/note. Choose a contextual base section: unresolved ideas inbox; urgent work in_focus; later plans on_horizon; only completed tasks cleared. Backend automatically places organized dated tasks using its upcoming window. Set section_origin=explicit only for an intentional user placement, not your recommendation; recommendations use inferred/default and remain automatic. Do not invent urgency or deadlines. Include consequential assumptions/provenance. action_key is stable within this request. Proposals are NOT yet persisted items: backend executes the whole plan after planning finishes.',
+    'update_item': 'Propose editing a previously retrieved item using its actual revision. A fresh unambiguous find_items result already supplies the ID and revision; do not repeat it with get_item. Typed field assignments preserve omitted fields; null clears nullable fields. Clear conflicting schedule precision fields explicitly. Include a newly inferred base section only when deadline/urgency changes; section_mode=manual is protected. Change section_mode only on explicit user request: automatic releases the placement override; manual keeps it. Such requests use section_origin=explicit. Lifecycle uses completed/archived booleans. No mutation occurs until backend finalizes the whole plan.',
     'delete_item': 'Propose deletion of a retrieved item and its attached reminders. Backend ALWAYS requires fixed-target confirmation. Never say deleted on a planned/pending result.',
-    'create_reminder': 'Propose an attached date-only sticky or exact timed reminder. A SPECIFIC DAY WITHOUT A TIME is sufficient: immediately propose remind_date and remind_at=null, never ask for an optional time. Ask only if the date itself is materially unresolved. Exactly one schedule, timezone and original wording. No flexible/text-only schedules. For a newly planned item use item_action_key, otherwise known item_id. Backend resolves IDs after item creation.',
+    'create_reminder': 'Propose an attached date-only sticky or exact timed reminder. Search/reuse a confident existing parent; if none exists, create an identifiable task/note and link it via item_action_key without asking permission. Multiple plausible parents require clarification. Check existing reminders on reused items to avoid repeating the same pending schedule. A SPECIFIC DAY WITHOUT A TIME is sufficient: immediately propose remind_date and remind_at=null, never ask for an optional time. Exactly one schedule, timezone and original wording. No flexible/text-only schedules. For a newly planned item use item_action_key, otherwise known item_id. Backend resolves IDs after item creation.',
     'update_reminder': 'Propose reminder schedule edits or status pending/dismissed using a retrieved reminder revision. Date/time are mutually exclusive: clear the other with null. Setting a schedule resolves legacy flexible fields. No notification delivery.',
     'delete_reminder': 'Propose deleting a retrieved reminder. Backend ALWAYS requires confirmation.',
     'request_clarification': 'Persist a targeted unresolved question, known intent, missing fields, retrieved candidate IDs and optional proposed answer labels. Use for consequential ambiguous targets or insufficient reminder schedules. Do not create duplicate items merely to hold an unresolved reminder on an existing item.',
@@ -120,9 +121,9 @@ def definitions():
                     if isinstance(entry, dict):
                         strict(entry)
         return schema
-    return [{'type': 'function', 'name': name, 'description': DESCRIPTIONS[name],
+    return compact_schema([{'type': 'function', 'name': name, 'description': DESCRIPTIONS[name],
              'strict': True, 'parameters': strict(model.model_json_schema())}
-            for name, model in MODELS.items()]
+            for name, model in MODELS.items()])
 
 
 def changes_dict(changes):

@@ -4,9 +4,9 @@ from pydantic import ValidationError
 from backend.services import records
 
 
-def manual(operation, data=None, record_id=None):
+def manual(operation, data=None, record_id=None, timezone_name=None):
     try:
-        return records.manual(operation, data, record_id)
+        return records.manual(operation, data, record_id, timezone_name)
     except records.RecordNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except records.RecordConflict as exc:
