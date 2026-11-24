@@ -5,7 +5,7 @@ import Icon from './Icon'
 import ResponseBlocks from './ResponseBlocks'
 import './ChatPage.css'
 
-export default function ChatPage({ active, onDataChanged }) {
+export default function ChatPage({ active, compact = false, onDataChanged }) {
   const [selected, setSelected] = useState(() => chatIdFromHash() || readChatState('selected'))
   const selectedRef = useRef(selected)
   const [conversations, setConversations] = useState([])
@@ -98,7 +98,7 @@ export default function ChatPage({ active, onDataChanged }) {
     try {
       const saved = await api.createConversation(id)
       writeChatState('creating', null)
-      selectConversation(saved.id)
+      selectConversation(saved.id, !compact)
       setRefresh((value) => value + 1)
     } catch (error) { setError(error.message) }
     finally { creatingRef.current = false; setCreating(false) }
@@ -115,7 +115,7 @@ export default function ChatPage({ active, onDataChanged }) {
       writeChatState(`outbox.${id}`, null)
       if (readChatState('selected') === id) writeChatState('selected', null)
       setConversations((rows) => rows.filter((row) => row.id !== id))
-      if (selectedRef.current === id) selectConversation(null)
+      if (selectedRef.current === id) selectConversation(null, !compact)
       setRefresh((value) => value + 1)
     } catch (error) {
       if (selectedRef.current === id) setError(error.message)
@@ -166,9 +166,17 @@ export default function ChatPage({ active, onDataChanged }) {
   const ghost = outbox?.kind === 'message' && !submissionWasAccepted(outbox, messages)
 
   if (!active) return null
-  return <section className="chat-layout" aria-label="AI Chat">
-    <aside className="chat-history"><div className="chat-history-heading"><h2>Conversations</h2><button className="icon-button" onClick={newConversation} disabled={creating} aria-label="New conversation"><Icon name="plus" /></button></div><button className="button secondary new-chat" onClick={newConversation} disabled={creating}>{creating ? 'Creating…' : 'New conversation'}</button>{historyError && <p className="inline-error" role="alert">{historyError}<button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Reload history</button></p>}<nav aria-label="Saved conversations">{conversations.map((conversation) => <button key={conversation.id} className={`conversation-link ${selected === conversation.id ? 'selected' : ''}`} aria-current={selected === conversation.id ? 'page' : undefined} onClick={() => selectConversation(conversation.id)}><span>{conversation.title}</span><small>{new Date(conversation.updated_at).toLocaleDateString()}</small></button>)}</nav>{!conversations.length && !historyError && <p className="field-hint">Your conversations will be saved here.</p>}</aside>
-    <div className="chat-thread"><header className="chat-thread-header"><div><h2>{detail?.id === selected ? detail.title : 'AI Chat'}</h2><p>Ask about saved tasks, notes, deadlines, and reminders. Organize tasks and reminders here. Calendar access is not available yet.</p></div>{selected ? <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : <Icon name="chat" size={21} />}</header>
+  return <section className={compact ? "chat-layout chat-compact" : "chat-layout"} aria-label={compact ? "Quick Capture chat" : "AI Chat"}>
+    {!compact && <aside className="chat-history"><div className="chat-history-heading"><h2>Conversations</h2><button className="icon-button" onClick={newConversation} disabled={creating} aria-label="New conversation"><Icon name="plus" /></button></div><button className="button secondary new-chat" onClick={newConversation} disabled={creating}>{creating ? 'Creating…' : 'New conversation'}</button>{historyError && <p className="inline-error" role="alert">{historyError}<button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Reload history</button></p>}<nav aria-label="Saved conversations">{conversations.map((conversation) => <button key={conversation.id} className={`conversation-link ${selected === conversation.id ? 'selected' : ''}`} aria-current={selected === conversation.id ? 'page' : undefined} onClick={() => selectConversation(conversation.id)}><span>{conversation.title}</span><small>{new Date(conversation.updated_at).toLocaleDateString()}</small></button>)}</nav>{!conversations.length && !historyError && <p className="field-hint">Your conversations will be saved here.</p>}</aside>}
+    <div className="chat-thread">
+      {compact && <div className="quick-chat-heading">
+        <h2>Quick Capture chat</h2>
+        <div className="quick-chat-actions">
+          <button type="button" className="text-button" onClick={newConversation} disabled={creating || busy}>{creating ? 'Creating…' : 'New chat'}</button>
+          <button type="button" className="button secondary" disabled={!selected || creating || deleting} onClick={() => { window.location.hash = `chat/${selected}` }}>Open in AI Chat<Icon name="arrow" size={14} /></button>
+        </div>
+      </div>}
+      <header className="chat-thread-header"><div><h2>{detail?.id === selected ? detail.title : 'AI Chat'}</h2>{!compact && <p>Ask about saved tasks, notes, deadlines, and reminders. Organize tasks and reminders here. Calendar access is not available yet.</p>}</div>{selected ? <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : <Icon name="chat" size={21} />}</header>
       <div className="chat-messages" aria-label="Conversation messages" aria-busy={loading && Boolean(selected)}>
         {!selected && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p><button className="button primary" onClick={newConversation} disabled={creating}>Start a conversation</button></div>}
         {selected && loading && !detail && <p className="field-hint" role="status">Restoring conversation…</p>}
