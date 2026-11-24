@@ -79,7 +79,6 @@ export default function ItemEditor({ item, onClose, onSave, onDelete }) {
       </form>
       <ReminderList item={item} />
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
-      <div className="future-actions"><span><Icon name="chat" size={15} />Organize with AI <small>Coming later</small></span><span><Icon name="calendar" size={15} />Create calendar event <small>Coming later</small></span></div>
     </div>
   </dialog>
 }

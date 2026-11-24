@@ -149,6 +149,11 @@ class AuthorizationStart(BaseModel):
     authorization_url: str
 
 
+class CalendarClientConfig(BaseModel):
+    account_id: str
+    oauth_callback_uri: str
+
+
 class DisconnectResult(BaseModel):
     disconnected: bool = True
     revocation_confirmed: bool

@@ -127,6 +127,13 @@ input[type="checkbox"] { accent-color: #65865d; width: 14px; height: 14px; margi
 .deadline-marker .deadline-dot { margin-top: 5px; }
 .deadline-marker strong { font-size: 12px; font-weight: 500; display: block; line-height: 1.5; overflow-wrap: anywhere; }
 .deadline-marker small { display: block; color: #a3a180; font-size: 8px; margin-top: 3px; }
+.google-event-marker { display: grid; gap: 4px; width: 100%; margin-top: 7px; padding: 9px; text-align: left; background: #edf3f7; border: 1px solid #d8e4ec; border-left: 3px solid #7b9db5; border-radius: 5px; color: #45647b; }
+.google-event-marker strong { font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.google-event-marker small { font-size: 9px; }
+.google-all-day { background: #f1f6f9; }
+.google-all-day button { color: #45647b; }
+.overview-more-events { margin: 10px 17px; }
+.calendar-status .text-button { margin-top: 6px; margin-right: 8px; }
 .agenda-empty { font-size: 9px; text-align: center; color: #9ca48e; padding: 9px; border-top: 1px solid #edf0e6; }
 .calendar-status { display: flex; gap: 10px; align-items: flex-start; padding: 15px 17px; border-top: 1px solid #e6ebdd; background: #f4f7ec; color: #82916b; font-size: 10px; line-height: 1.5; }
 .calendar-status svg { flex-shrink: 0; }

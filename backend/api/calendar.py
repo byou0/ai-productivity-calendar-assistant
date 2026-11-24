@@ -8,7 +8,7 @@ from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, Response
 
 from backend.calendar_schemas import (AuthorizationStart, CalendarPage, CalendarSelection,
     ConnectionStatus, DisconnectResult, EventCreate, EventPage, EventRead, EventUpdate, Identifier,
-    CalendarErrorResponse, PreferredCalendarRead, DeletedEventRead)
+    CalendarErrorResponse, PreferredCalendarRead, DeletedEventRead, CalendarClientConfig)
 from backend.services import calendar as service, calendar_auth as auth
 from backend.services.calendar_errors import CalendarFailure
 
@@ -43,6 +43,12 @@ Account = Annotated[str, Depends(account)]
 CalendarID = Annotated[Identifier | None, Query()]
 RequestKey = Annotated[str, Header(alias='Idempotency-Key', min_length=8, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')]
 Version = Annotated[str, Header(alias='If-Match', min_length=1, max_length=256, pattern=r'^"[^"\x00-\x1f\x7f]+"$')]
+
+
+@router.get('/config', response_model=CalendarClientConfig)
+def client_config():
+    config = auth.settings()
+    return {'account_id': config.account_id, 'oauth_callback_uri': config.redirect_uri}
 
 
 @router.get('/accounts/{account_id}/connection', response_model=ConnectionStatus)

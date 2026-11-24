@@ -51,6 +51,54 @@ Reminder forms accept a date or date/time and use the browser timezone. Legacy
 flexible reminders remain visible as unresolved. Resolving them retains original
 wording; restoring them requires a valid schedule/timezone.
 
+## Google Calendar
+
+Overview's Your day timeline shows events from the preferred Google calendar,
+including all-day and multi-day events, alongside distinctly labelled local task
+deadlines. Selecting an event opens its current details in Calendar. Day navigation
+updates both sources; Google pagination is explicit. The connection footer links
+to Calendar for setup/selection. Calendar errors leave task deadlines usable.
+The preview refreshes on focus/visibility return and every five minutes while
+visible; returning from the Calendar page reloads it immediately.
+
+Open **http://localhost:5173** and choose Calendar in the sidebar. Run the backend
+on port 8000 using the existing Vite `/api` proxy. Use localhost consistently for
+browser-facing app/API/callback URLs; mixing it with 127.0.0.1 breaks OAuth cookies.
+The app offers the matching hostname when it detects a mismatch. Backend OAuth
+setup is documented in [CALENDAR.md](../backend/CALENDAR.md).
+
+Connect opens a Google authorization window; allow popups and complete consent.
+The app checks local connection status and loads available calendars on success.
+Choose a calendar to display a seven-day agenda. Today, previous/next seven days,
+and a date picker control the range. More calendars / Load more events explicitly
+retrieve additional pages. Read-only calendars are viewable; availability-only
+calendars do not expose event details. Writable selections become the preferred
+calendar. Disconnect retains Google events and removes the app's local access.
+
+Schedule / Week switches between the agenda and a visual seven-day time grid;
+the choice is remembered locally. Both share the selected range, loaded events,
+pagination and editor, without refetching on a view change. Week displays all-day
+events above timed duration blocks, places overlaps side by side and splits
+overnight events across dates. Scroll to see all hours; headers remain visible.
+Local labels adjust for 23-/25-hour DST days, including repeated-hour zone labels.
+Very short events have a minimum clickable height. There is no drag/resizing;
+click an event to open its existing editor.
+
+New event and event details support title, date/time, all-day dates, description
+and location. Creation offers a target calendar; moving existing events between
+calendars is not supported. Times use the browser timezone automatically. All-day
+Last day is inclusive in the form. Invalid ranges/DST gaps are rejected; ambiguous
+fall-back times offer first/second occurrence choices only when necessary.
+
+Details retrieve a current ETag. External edits cause a conflict requiring Reload
+latest event and review; saving never silently adopts a new version. Deletion
+requires confirmation. Successful mutations refresh the agenda. An uncertain
+request preserves its exact key/body/ETag in session storage; Resume request and
+Retry same request recover it without automatic replay or duplicate creation.
+Other writes/disconnect remain blocked until that request resolves. If browser
+storage is blocked, in-memory retries still work but reload recovery does not.
+Event drafts may be present in session storage; OAuth tokens never are.
+
 ## AI Chat
 
 Chat supports persistent conversations, task/note/reminder operations, clarification,
@@ -84,8 +132,10 @@ resolved controls stop being active. No OpenAI API key is stored in the browser.
 
 ## Current limits
 
-Quick Capture is manual. Google Calendar access, notification delivery, routines,
-settings and Undo are unavailable. The day timeline uses local task deadlines.
+Quick Capture is manual. AI Calendar tools, notification delivery, routines,
+settings and Undo are unavailable. The Overview day timeline uses local task
+deadlines; the Calendar page displays Google events separately. Calendar retains
+the backend's loopback-only local profile model, not authenticated multi-user access.
 
 ## Source layout
 

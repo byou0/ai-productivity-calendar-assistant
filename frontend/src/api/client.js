@@ -1,17 +1,21 @@
-const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+import { createCalendarApi } from './calendar.js'
+
+export const baseUrl = (import.meta.env?.VITE_API_URL || '/api').replace(/\/$/, '')
 const itemTimezone = () => `timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`
 
-async function request(path, { signal, method = 'GET', body } = {}) {
+async function request(path, { signal, method = 'GET', body, headers = {}, credentials } = {}) {
   let response
   try {
     response = await fetch(`${baseUrl}${path}`, {
-      signal, method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      signal, method, credentials,
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    throw new Error('Your workspace is unavailable. Check the connection and try again.')
+    const unavailable = new Error('Your workspace is unavailable. Check the connection and try again.')
+    unavailable.retryable = true
+    throw unavailable
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
@@ -21,10 +25,14 @@ async function request(path, { signal, method = 'GET', body } = {}) {
       : typeof detail === 'string' ? detail : detail?.message || `The request could not be completed (${response.status}).`)
     error.status = response.status
     error.code = detail?.code
+    error.retryable = detail?.retryable ?? response.status >= 500
+    error.retryAfter = response.headers.get('Retry-After')
     throw error
   }
   return response.status === 204 ? null : response.json()
 }
+
+export const calendarApi = createCalendarApi(request)
 
 export const api = {
   conversations: (signal) => request('/chat/conversations', { signal }),

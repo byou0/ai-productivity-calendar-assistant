@@ -17,8 +17,9 @@ Interactive request/response schemas: http://127.0.0.1:8000/docs.
 
 Google Calendar's optional backend endpoints, OAuth setup, request examples and
 limitations are documented in [CALENDAR.md](CALENDAR.md). Use
-http://localhost:8000/docs for its browser-bound OAuth flow. Calendar events remain
-separate from local tasks and reminders; AI calendar tools and calendar UI are not enabled.
+http://localhost:8000/docs for its browser-bound OAuth flow, or connect through the
+React Calendar page on localhost. Calendar events remain separate from local tasks
+and reminders; AI calendar tools are not enabled.
 
 ## Configuration
 

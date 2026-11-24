@@ -1,8 +1,9 @@
 # Google Calendar backend
 
 Calendar endpoints operate directly on Google Calendar. They do not create or
-synchronize local tasks, notes, or reminders. No calendar UI or AI calendar tools
-are enabled. Interactive schemas are available at **http://localhost:8000/docs**.
+synchronize local tasks, notes, or reminders. The React Calendar page supports manual
+operations; AI calendar tools are not enabled. Interactive schemas are available
+at **http://localhost:8000/docs**.
 
 ## Local development boundary
 
@@ -70,6 +71,27 @@ all three, including SQLite WAL/journal files. Disconnect removes local credenti
 but is not a secure erasure guarantee for old SQLite pages or backups.
 
 ## Connect and disconnect
+
+The React app's Calendar page provides Connect/Disconnect, calendar selection, a
+seven-day agenda and an event editor. Start the frontend on **http://localhost:5173**
+with the backend on **http://localhost:8000** (the backend may bind to 127.0.0.1;
+browser-facing URLs must consistently use localhost). The existing Vite `/api`
+proxy forwards requests; Calendar requests include cookies and required headers.
+Do not set a mixed-host absolute frontend API URL.
+
+Connect opens Google's authorization page in a popup. The main app checks local
+connection status every two seconds for up to ten minutes; no Google API calls are
+made by these status checks. After success it refreshes the calendars and attempts
+to close the popup. If browser isolation prevents closure, close the completed
+authorization tab manually. A cancelled/denied popup can be retried with Connect;
+Refresh also rechecks connection state. Navigation away stops frontend polling;
+returning to Calendar restores the saved backend connection.
+
+The read-only, loopback-protected `GET /calendar/config` endpoint returns only
+`account_id` and `oauth_callback_uri`, allowing the client to discover its local
+profile and detect hostname mismatches. It exposes no credentials or tokens.
+
+The Swagger procedure remains available:
 
 Start the backend normally, then open **http://localhost:8000/docs** in a browser.
 Use `POST /calendar/accounts/local-dev/connect` with header `X-Dehaze-Calendar: 1`.
@@ -196,6 +218,25 @@ Future AI tools must enforce their own approved confirmation policy before calli
 the shared service.
 
 ## Reliability and errors
+
+The event dialog uses the current event ETag retrieved on opening. An external
+edit produces a stale-version error rather than an overwrite; use Reload latest
+event, review the new state, and save again with a new operation key. All-day
+form dates include the last day; the client converts it to Google's exclusive end.
+Timed inputs use the browser timezone automatically, reject DST gaps and offer
+first/second occurrence choices only for repeated times. Text-only edits preserve
+the original event endpoints/timezone instead of rewriting them.
+
+Uncertain write requests are held in browser session storage with their exact
+payload, key and ETag. Resume request / Retry same request recovers the original
+operation after navigation or reload. No automatic request replay occurs. While
+unresolved, the UI blocks other event writes and disconnect to avoid duplicate
+creates. Closing the dialog retains recovery state. Successful writes or definitive
+rejections clear it. Session storage contains event drafts (personal data), not
+OAuth tokens, and is cleared when the browser session ends. If storage is blocked,
+in-memory retries work but reload recovery is unavailable. A manually closed
+session can therefore lose an uncertain operation: inspect Google Calendar before
+creating it again. The server idempotency ledger remains authoritative.
 
 Each Google transport request has a 15-second timeout; library retries are disabled
 and credential refresh is bounded. One HTTP operation can make several Google calls
