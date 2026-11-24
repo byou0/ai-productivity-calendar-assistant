@@ -1,4 +1,5 @@
 const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+const itemTimezone = () => `timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`
 
 async function request(path, { signal, method = 'GET', body } = {}) {
   let response
@@ -32,9 +33,9 @@ export const api = {
   deleteConversation: (id) => request(`/chat/conversations/${id}`, { method: 'DELETE' }),
   sendMessage: (id, body) => request(`/chat/conversations/${id}/messages`, { method: 'POST', body }),
   retryTurn: (id, turnId, retryId) => request(`/chat/conversations/${id}/turns/${turnId}/retry`, { method: 'POST', body: { retry_request_id: retryId } }),
-  items: (archived = false, signal) => request(`/items?archived=${archived}`, { signal }),
-  createItem: (body) => request('/items', { method: 'POST', body }),
-  updateItem: (id, body) => request(`/items/${id}`, { method: 'PATCH', body }),
+  items: (archived = false, signal) => request(`/items?archived=${archived}&${itemTimezone()}`, { signal }),
+  createItem: (body) => request(`/items?${itemTimezone()}`, { method: 'POST', body }),
+  updateItem: (id, body) => request(`/items/${id}?${itemTimezone()}`, { method: 'PATCH', body }),
   deleteItem: (id, revision) => request(`/items/${id}${revision ? `?expected_revision=${encodeURIComponent(revision)}` : ''}`, { method: 'DELETE' }),
   capture: (text) => request('/captures', { method: 'POST', body: { text } }),
   getCapture: (id, signal) => request(`/captures/${id}`, { signal }),

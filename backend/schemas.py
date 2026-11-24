@@ -62,6 +62,7 @@ class ItemCreate(DueFields):
     description: str | None = None
     type: ItemType = "note"
     section: ItemSection = "inbox"
+    section_mode: Literal['automatic', 'manual'] | None = None
 
     @field_validator("title")
     @classmethod
@@ -79,6 +80,8 @@ class ItemCreate(DueFields):
 
 
 class ItemRead(ItemCreate):
+    section_mode: Literal['automatic', 'manual']
+    stored_section: ItemSection | None = None
     revision: str
     section_origin: Literal['explicit', 'inferred', 'default']
     id: int
@@ -97,6 +100,7 @@ class ItemUpdate(DueFields):
     description: str | None = None
     type: ItemType | None = None
     section: ItemSection | None = None
+    section_mode: Literal['automatic', 'manual'] | None = None
     archived: bool | None = None
     completed: bool | None = None
     expected_revision: str | None = None
@@ -104,7 +108,7 @@ class ItemUpdate(DueFields):
     @model_validator(mode="after")
     def validate_changes(self):
         # None is an omission default, but cannot explicitly clear required fields.
-        for field in ("title", "type", "section", "archived", "completed"):
+        for field in ("title", "type", "section", "section_mode", "archived", "completed"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         if self.title is not None:

@@ -7,10 +7,14 @@ import ReminderList from './ReminderList'
 
 export default function ItemEditor({ item, onClose, onSave, onDelete }) {
   const dialog = useRef(null)
+  const editingRevision = useRef(item.revision)
   const [title, setTitle] = useState(item.title)
   const [description, setDescription] = useState(item.description || '')
   const [type, setType] = useState(item.type)
   const [section, setSection] = useState(item.section)
+  const [sectionTouched, setSectionTouched] = useState(false)
+  const [sectionMode, setSectionMode] = useState(item.section_mode || 'manual')
+  const [sectionModeTouched, setSectionModeTouched] = useState(false)
   const [schedule, setSchedule] = useState(() => scheduleForm(item))
   const [archived, setArchived] = useState(Boolean(item.archived_at))
   const [busy, setBusy] = useState(false)
@@ -39,7 +43,9 @@ export default function ItemEditor({ item, onClose, onSave, onDelete }) {
     event.preventDefault(); setBusy(true); setError('')
     try {
       const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(scheduleForm(item))
-      await onSave(item.id, { title: title.trim(), description: description || null, type, ...(section !== item.section ? { section } : {}), archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
+      await onSave(item.id, { title: title.trim(), description: description || null, type, ...(sectionTouched ? { section } : {}),
+        ...((sectionModeTouched || (sectionTouched && section !== 'cleared')) ? { section_mode: sectionMode } : {}),
+        expected_revision: editingRevision.current, archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
       onClose()
     } catch (error) { setError(error.message) }
     finally { setBusy(false) }
@@ -61,7 +67,10 @@ export default function ItemEditor({ item, onClose, onSave, onDelete }) {
         <fieldset disabled={busy} className="plain-fieldset editor-fields">
           <label>Title<textarea rows={2} value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
           <label>Description<textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A little more context, if you need it…" /></label>
-          <div className="field-pair"><label>Save as<select value={type} onChange={(e) => { setType(e.target.value); if (e.target.value === 'note' && section === 'cleared') setSection('inbox') }}><option value="note">Note</option><option value="task">Task</option></select></label><label>Place in<select value={section} onChange={(e) => setSection(e.target.value)}>{Object.entries(sections).filter(([key]) => type === 'task' || key !== 'cleared').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
+          <div className="field-pair"><label>Save as<select value={type} onChange={(e) => { setType(e.target.value); if (e.target.value === 'note' && section === 'cleared') { setSection('inbox'); setSectionTouched(true) } }}><option value="note">Note</option><option value="task">Task</option></select></label><label>Place in<select value={sectionTouched ? section : item.section} onChange={(e) => { setSection(e.target.value); setSectionTouched(true); if (e.target.value !== 'cleared') setSectionMode('manual') }}>{Object.entries(sections).filter(([key]) => type === 'task' || key !== 'cleared').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
+          {type === 'task' && sectionMode === 'manual' && <small>Manually placed · <button type="button" className="text-button" onClick={() => {
+            setSectionMode('automatic'); setSectionModeTouched(true); formRef.current.dataset.dirty = 'true'
+          }}>Reset to automatic</button></small>}
           <ScheduleFields value={schedule} onChange={setSchedule} />
           <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>
           {error && <p role="alert" className="inline-error">{error}</p>}

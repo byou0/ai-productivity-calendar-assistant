@@ -37,6 +37,13 @@ API server; a preview/deployment must also have an API connection configured.
   last organized section, falling back to In Focus. Lists retain creation ordering.
 - Item details support editing, task/note conversion, movement, completion/reopening,
   archive/restore, deletion, original capture text and attached reminders.
+- Manual task entry starts in Thought Inbox. Its initial category is a starting
+  placement, without a manual pin. Later moves in Item details pin the chosen
+  category through deadline edits. A small Reset to automatic action appears only
+  for pinned tasks; save the edit to apply it. Automatic dated tasks move between
+  In Focus and On the Horizon using the backend upcoming window (seven days by
+  default). Inbox thoughts, notes and undated/contextual placement are preserved.
+  Counts and views refresh while visible every minute and on returning to the tab.
 - The day timeline shows exact deadlines and date-only entries. Flexible windows,
   reminders and unscheduled intentions are not calendar time blocks.
 

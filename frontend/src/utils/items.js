@@ -6,6 +6,8 @@ export function sortItems(items) {
 
 export function completionPatch(item, retainedCompletions = {}) {
   if (!item.completed_at) return { completed: true }
+  // Current APIs restore persisted state; do not turn reopening into a manual move.
+  if (item.section_mode) return { completed: false }
   const origin = [retainedCompletions[item.id], item.previous_section]
     .find((section) => ['in_focus', 'on_horizon'].includes(section))
   return {

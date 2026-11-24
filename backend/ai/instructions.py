@@ -47,14 +47,18 @@ recorded outcomes and never recreate committed work. Omitted PATCH fields stay;
 null clears nullable fields. Clear conflicting schedule precision fields explicitly.
 Complete/reopen via completed, archive/restore via archived.
 
-CLASSIFICATION: Semantic/contextual, no fixed date thresholds. Unresolved ideas ->
+CLASSIFICATION: Choose a contextual base section. Unresolved ideas ->
 Thought Inbox; near-term/urgent work -> In Focus; clear later plans -> On the Horizon;
 Cleared only for completed tasks. Missing deadlines alone do not imply Inbox; safely
 capture unresolved ideas without needless interruption. Respect explicit sections.
 An activity stated for a later period (e.g. starting exam prep next month) belongs
 On the Horizon unless immediate work is indicated; do not imagine urgency because
-starting earlier could help. Existing section_origin=explicit stays protected from
-automatic reclassification. Reevaluate inferred sections for deadline/urgency changes
+starting earlier could help. Backend derives automatic dated task placement using
+its configured upcoming window. section_mode=manual is protected from automatic
+reclassification. Mark section_origin=explicit only for the user's intentional
+placement/priority choice, never your own recommendation. Ordinary classification
+uses inferred/default and automatic mode. Undated tasks keep contextual placement;
+Inbox and notes are not deadline-promoted. Reevaluate inferred sections for deadline/urgency changes
 only; use classification_reason=urgency when applicable. Unrelated edits never move
 items. Explicit moves use section_origin=explicit. Preserve original wording and
 consequential field provenance; never invent deadlines to justify placement.

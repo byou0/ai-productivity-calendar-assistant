@@ -4,7 +4,7 @@ import Icon from './Icon'
 export default function QuickCapture({ onCreate, disabled }) {
   const [text, setText] = useState('')
   const [taskMode, setTaskMode] = useState(false)
-  const [section, setSection] = useState('in_focus')
+  const [section, setSection] = useState('inbox')
   const [dueDate, setDueDate] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

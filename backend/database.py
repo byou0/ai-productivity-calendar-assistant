@@ -61,10 +61,14 @@ def initialize_database() -> None:
             "due_text": "TEXT",
             "revision": "TEXT",
             "section_origin": "TEXT NOT NULL DEFAULT 'explicit'",
+            "section_mode": "TEXT NOT NULL DEFAULT 'automatic' CHECK (section_mode IN ('automatic','manual'))",
         }
         for name, definition in additions.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE items ADD COLUMN {name} {definition}")
+        if 'section_mode' not in columns:
+            # Unknown/legacy origins were already migrated to explicit. Preserve intentional placement.
+            conn.execute("UPDATE items SET section_mode='manual' WHERE section_origin='explicit'")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS reminders (
                 id INTEGER PRIMARY KEY,

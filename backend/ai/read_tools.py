@@ -114,9 +114,9 @@ def execute(name, arguments, timezone):
         lower, upper = local_bounds(args.due_from, args.due_through, timezone)
         result = agent_reads.find_items(args, lower, upper, timezone)
     elif name == "get_item":
-        result = items.get_item(args.item_id)
+        result = items.get_item(args.item_id, timezone)
     elif name == "get_capture":
-        result = agent_reads.get_capture(args.capture_id, args.limit, args.offset)
+        result = agent_reads.get_capture(args.capture_id, args.limit, args.offset, timezone)
     elif name == "list_reminders":
         result = agent_reads.list_reminders(args.item_id, args.status, args.limit, args.offset)
     else:

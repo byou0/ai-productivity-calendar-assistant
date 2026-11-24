@@ -30,6 +30,8 @@ take precedence over `.env`. Restart the backend after changing configuration.
 | `OPENAI_API_KEY` | Unset | Enables AI Chat; manual features do not require it |
 | `OPENAI_MODEL` | `gpt-6-luna` | Responses API model; Luna uses reasoning effort `none` |
 | `AI_CONFIRMATION_THRESHOLD` | `5` | Number of affected item/reminder records requiring confirmation |
+| `UPCOMING_WINDOW_DAYS` | `7` | Automatic task window: today through this many calendar days ahead, inclusive (0–366) |
+| `ORGANIZATION_TIMEZONE` | `UTC` | Fallback IANA zone for clients that do not supply their timezone |
 | `AI_USAGE_LOG` | `0` | Set `1` for content-free terminal usage summaries |
 | `AI_COMPACT_CONTEXT` | `1` | Leave enabled normally; `0` disables model-facing snapshot/schema compaction for diagnosis |
 
@@ -57,6 +59,40 @@ records are sent to OpenAI with `store=False`.
 `GET /items` supports `section`, `type`, and `archived` filters. The default excludes
 archived records; `archived=true` returns archived records only. Lists are ordered
 by creation time and ID, newest first.
+
+### Automatic organization
+
+Items persist a base `section` and independent `section_mode` (`automatic` or
+`manual`). Reads expose the current effective section as `section` and retain
+the base as `stored_section`. Automatic organized tasks with exact deadlines are
+In Focus when overdue or due today through seven calendar days ahead; later
+deadlines belong On the Horizon. Date-only deadlines remain local calendar dates;
+exact instants use the caller's timezone. Flexible windows, undated tasks, notes,
+and unresolved Inbox items retain their contextual base placement. Completion
+always displays Cleared; existing note-completion restrictions remain unchanged.
+
+Manual placements persist through deadline edits, completion and reopening.
+An explicit active `section` in a manual request pins that placement. Set
+`section_mode: "automatic"` to release a pin, or `"manual"` to keep the current
+visible placement. New requests that explicitly supply a section retain the
+existing manual API behavior unless they also choose automatic mode. AI-inferred
+sections remain automatic; they do not count as explicit user placements.
+The dashboard's manual task-entry form sends automatic mode explicitly: its initial
+selection is a starting category, not a permanent pin. Later editor moves pin the
+category. A conditional Reset to automatic action releases it on Save changes.
+
+`GET /items`, `POST /items` and `GET/PATCH /items/{id}` accept an optional
+IANA `timezone` query parameter; the dashboard sends its browser timezone, and
+agent operations use the conversation timezone. Reads derive categories without
+updating rows, timestamps or revisions. Filtering happens on the effective section
+before pagination; existing creation-time sorting is preserved. The dashboard
+refreshes item data every minute while visible and on tab focus/visibility return.
+
+The additive migration preserves existing explicit/unknown placements as manual.
+Existing inferred/default placements become automatic. It runs once when adding
+`section_mode`; restarting does not reset later choices. Existing records can opt
+into automatic organization through Item details. No scheduler/model calls or
+additional task-creation dates are required. Restart after configuration changes.
 
 PATCH changes only supplied fields. Explicit null clears nullable fields; required
 fields cannot be null. `completed=true` moves a task to Cleared; `completed=false`

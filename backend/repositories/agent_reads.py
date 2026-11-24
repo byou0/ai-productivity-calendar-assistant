@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from backend.database import get_connection
+from backend.organization import project, select_items
 
 
 def page(rows, limit, offset):
@@ -18,7 +19,7 @@ def find_items(args, lower, upper, timezone="UTC"):
         clauses.append("archived_at IS NULL" if args.archive == "active" else "archived_at IS NOT NULL")
     if args.status != "all":
         clauses.append("completed_at IS NULL" if args.status == "open" else "completed_at IS NOT NULL")
-    for column, value in (("section", args.section), ("type", args.type)):
+    for column, value in (("effective_section", args.section), ("type", args.type)):
         if value is not None:
             clauses.append(f"{column} = ?")
             values.append(value)
@@ -69,23 +70,26 @@ def find_items(args, lower, upper, timezone="UTC"):
                             WHEN due_window_start IS NOT NULL THEN 1 ELSE 2 END,
                        agent_deadline_key(due_date, due_at), due_window_start,
                        created_at DESC, id DESC"""
-        rows = connection.execute("SELECT * FROM items" + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
+        rows = connection.execute(select_items(connection, timezone) + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
                                   (*values, args.limit + 1, args.offset)).fetchall()
         result = page(rows, args.limit, args.offset)
+        result['records'] = [project(row, timezone) for row in result['records']]
         result["search"] = {"query": args.query, "match": "literal_substring", "order": args.order}
         if args.query is not None and not result["records"]:
             result["search"]["notice"] = "No literal matches in this page and filter scope. This does not establish that no relevant items exist. Try reasonable alternative terms or a broader bounded query; do not broaden completion/archive/type scope without reason."
         return result
 
 
-def get_capture(capture_id, limit, offset):
+def get_capture(capture_id, limit, offset, timezone_name=None):
     with closing(get_connection()) as connection:
         capture = connection.execute("SELECT * FROM captures WHERE id = ?", (capture_id,)).fetchone()
         if capture is None:
             return None
-        rows = connection.execute("SELECT * FROM items WHERE capture_id = ? ORDER BY id LIMIT ? OFFSET ?",
+        rows = connection.execute(select_items(connection, timezone_name) + " WHERE capture_id = ? ORDER BY id LIMIT ? OFFSET ?",
                                   (capture_id, limit + 1, offset)).fetchall()
-        return {"capture": dict(capture), "items": page(rows, limit, offset)}
+        result = page(rows, limit, offset)
+        result['records'] = [project(row, timezone_name) for row in result['records']]
+        return {"capture": dict(capture), "items": result}
 
 
 def list_reminders(item_id, status, limit, offset):

@@ -267,7 +267,8 @@ def execute_rows(connection, source_turn, rows):
                 data, capture_id = {}, None
             before, after = records.mutate(connection, operation, data, record_id,
                                            section_origin=args.get('section_origin', 'explicit'), capture_id=capture_id,
-                                           classification_reason=args.get('classification_reason', 'none'))
+                                           classification_reason=args.get('classification_reason', 'none'),
+                                           timezone_name=source_turn['timezone'])
             if after:
                 record_id = after['id']
                 updated[f'{kind}:{record_id}'] = after['revision']

@@ -41,6 +41,7 @@ export default function App() {
   // Temporary presentation only: completion is already persisted in the backend.
   const [retainedCompletions, setRetainedCompletions] = useState({})
   const viewVersion = useRef(0)
+  const itemChanges = useRef(0)
 
   useEffect(() => {
     if (!notice) return
@@ -50,8 +51,12 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController()
+    const readVersion = itemChanges.current
     Promise.all([api.items(false, controller.signal), api.items(true, controller.signal)])
-      .then(([active, archived]) => { setItems(sortItems([...active, ...archived])); setReady(true); setError('') })
+      .then(([active, archived]) => {
+        if (readVersion !== itemChanges.current) return
+        setItems(sortItems([...active, ...archived])); setReady(true); setError('')
+      })
       .catch((error) => { if (error.name !== 'AbortError') setError(error.message) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -67,6 +72,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', changePage)
   }, [])
 
+  useEffect(() => {
+    // Refresh derived categories without model calls, including tabs left open overnight.
+    const refresh = () => { if (!document.hidden) setRetry((current) => current + 1) }
+    const timer = window.setInterval(refresh, 60000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+
   function navigate(next, filter = 'all') {
     viewVersion.current += 1
     setRetainedCompletions({})
@@ -75,6 +93,7 @@ export default function App() {
   }
 
   function upsert(saved) {
+    itemChanges.current += 1
     setItems((current) => sortItems(current.some((item) => item.id === saved.id)
       ? current.map((item) => item.id === saved.id ? saved : item)
       : [saved, ...current]))
@@ -84,7 +103,7 @@ export default function App() {
     setNotice(null)
     const before = items.find((item) => item.id === id)
     const version = viewVersion.current
-    const saved = await api.updateItem(id, { ...body, expected_revision: before?.revision })
+    const saved = await api.updateItem(id, { ...body, expected_revision: body.expected_revision ?? before?.revision })
     upsert(saved)
     // A slow response must not retain a row in a view the user already left.
     if (version === viewVersion.current) {
@@ -111,7 +130,7 @@ export default function App() {
 
   async function create(text, taskOptions) {
     setNotice(null)
-    if (taskOptions) upsert(await api.createItem({ title: text.trim(), type: 'task', ...taskOptions }))
+    if (taskOptions) upsert(await api.createItem({ title: text.trim(), type: 'task', ...taskOptions, section_mode: 'automatic' }))
     else {
       const result = await api.capture(text)
       result.items.forEach(upsert)
@@ -121,6 +140,7 @@ export default function App() {
   async function deleteItem(id) {
     setNotice(null)
     await api.deleteItem(id, items.find((item) => item.id === id)?.revision)
+    itemChanges.current += 1
     setItems((current) => current.filter((item) => item.id !== id))
     setRetainedCompletions((current) => { const next = { ...current }; delete next[id]; return next })
     setNotice({ message: 'Item deleted. Any original capture has been kept.' })
