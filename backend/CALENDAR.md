@@ -304,6 +304,80 @@ payloads and secrets are not passed through to clients. Calendar responses use
 - A live Google authorization round trip is a manual verification step. Automated
   tests use synthetic temporary SQLite databases and mocked Google APIs only.
 
+## Agent access
+
+AI Chat and AI Quick Capture call the existing Calendar service, not a second
+Google client. `calendar_status` reports connection status and the preferred
+calendar; `list_calendars`, `list_calendar_events`, and `get_calendar_event` supply
+actual IDs and current ETags. Event queries require offset-aware start/end bounds,
+at most 366 days, with pages of 1–100 records (default 25). Summaries and scheduling
+answers are generated from these results; incomplete pages are not full coverage.
+
+`create_calendar_event`, `update_calendar_event`, and `delete_calendar_event`
+participate in the existing whole-turn action plan. Deletion always requires a
+fixed confirmation. Updates/deletes use the retrieved ETag; changed events fail
+without overwriting Google data. Timed creation needs a start, end and valid IANA
+timezone; all-day ends remain exclusive. Missing durations are clarified rather
+than invented. A disconnected account must be connected through Calendar first.
+
+Chat submission, editing and retry requests opt in with `X-Dehaze-Calendar: 1`.
+Calendar tools enforce the same loopback/origin boundary as manual endpoints;
+ordinary workspace tools remain usable without Calendar access. The backend picks
+the configured local account, never a model-supplied account or token. This still
+requires local deployment and is not authenticated multi-user isolation.
+
+External writes execute after the SQLite planning/confirmation transaction commits.
+They reuse the existing Calendar operation ledger with a stable `agent-<action-id>`
+key and a persisted execution lease. Retry reply recovers an uncertain operation
+with that key; do not resend it as a new command. Unfinished external work keeps
+the reply retryable. Reconnection invalidates old plans. Mixed workspace/Google
+plans can partially succeed: no transaction spans SQLite and Google. Results show
+each outcome. Action cards open the exact event in the existing editor using a
+fresh retrieval. Creation Undo uses the saved calendar/event IDs and ETag to delete
+only an unchanged event. Update Undo restores changed fields only when validated
+prior values are available (timed endpoints need their original timezone).
+Both use the same Calendar service and a durable `undo-<action-id>` operation key;
+retrying after an uncertain response recovers that operation. ETag conflicts require
+explicit review in Calendar, never a forced overwrite. Undo state persists in the
+action journal across reload and conversation promotion. Deleted events have no
+Undo because the snapshots omit information needed for faithful recreation.
+Calendar Undo is per action, excluded from atomic workspace Undo groups.
+Successful agent mutations refresh the
+Calendar page and Overview calendar without a full-page reload.
+
+### Agent scheduling conflicts
+
+Before an unsent AI creation or start/end change, `services/calendar_conflicts.py`
+queries the proposed interval on that operation's target calendar (the saved
+preferred calendar when none was specified). Other calendars and workspace task
+deadlines are excluded. Manual Calendar editing and compensating Undo retain their
+existing behavior; they do not pass through this AI scheduling gate.
+
+Checks compare UTC instants as half-open intervals. Adjacent events do not overlap.
+All-day dates use the calendar's timezone, with a bounded search margin until that
+timezone is known. Cancelled, transparent and self-declined events do not block.
+The service reads Google's availability fields without exposing attendee identities;
+see the [Events contract](https://developers.google.com/workspace/calendar/api/v3/reference/events).
+The updated event is excluded from its own check. Text/location-only changes do
+not trigger availability reads.
+
+An overlap saves the exact proposal and a fixed confirmation with **Schedule
+anyway**, **Choose another time**, and **Cancel**. No conflicting write occurs
+before consent. The saved proposal remains available when choosing a new time;
+the agent asks only for missing details. Confirmation rechecks availability.
+Unchanged approved conflicts are accepted; new or changed overlaps need renewed
+consent. Confirmation/cancellation clicks cannot authorize additional model writes.
+Promoting a capture preserves the same interactions and action IDs.
+
+Retrieval is limited to five pages of 100 events and 25 overlapping events; an
+incomplete check fails closed. Existing service limits still bound the date range.
+Uncertain/successful external writes recover through their original operation
+ledger before availability checking, avoiding a conflict with their own already
+created event. Google does not atomically reserve availability: a concurrent event
+can still appear after the final check. The UI must not imply global availability
+or a conflict-free guarantee. Conflict resolution never automatically shortens,
+moves or deletes other meetings.
+
 ## Source boundaries
 
 `api/calendar.py` handles HTTP/local access and cookies. `calendar_schemas.py`

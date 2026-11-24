@@ -1,4 +1,4 @@
-"""Reusable Calendar operations for HTTP today and agent tools later."""
+"""Shared Calendar operations for manual requests, agent actions and compensating Undo."""
 
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -12,7 +12,7 @@ from backend.services.calendar_errors import CalendarFailure
 from backend.services.calendar_google import gateway
 
 
-EVENT_FIELDS = ('id,etag,summary,description,location,start,end,status,htmlLink,'
+EVENT_FIELDS = ('id,etag,summary,description,location,start,end,status,transparency,attendees(self,responseStatus),htmlLink,'
                 'recurringEventId,recurrence,organizer(self),locked,eventType,extendedProperties')
 CALENDAR_FIELDS = 'id,summary,timeZone,accessRole,primary'
 
@@ -26,7 +26,9 @@ def event_view(raw, calendar_id):
     return {'id': raw['id'], 'calendar_id': calendar_id, 'etag': raw['etag'],
             'title': raw.get('summary', ''), 'description': raw.get('description'),
             'location': raw.get('location'), 'start': raw.get('start', {}), 'end': raw.get('end', {}),
-            'status': raw.get('status', 'confirmed'), 'html_link': raw.get('htmlLink'),
+            'status': raw.get('status', 'confirmed'), 'transparency': raw.get('transparency', 'opaque'),
+            'self_response_status': next((entry.get('responseStatus') for entry in raw.get('attendees', []) if entry.get('self')), None),
+            'html_link': raw.get('htmlLink'),
             'recurring_event_id': raw.get('recurringEventId'),
             'organizer_self': raw.get('organizer', {}).get('self', False)}
 
@@ -81,7 +83,7 @@ def list_events(account_id, start, end, calendar_id=None, page_size=50, page_tok
         raw = api.call('events', 'list', calendarId=calendar['id'], timeMin=start.isoformat(), timeMax=end.isoformat(),
                        singleEvents=True, orderBy='startTime', showDeleted=False, maxResults=page_size,
                        pageToken=page_token, fields=f'items({EVENT_FIELDS}),nextPageToken,timeZone')
-        return {'events': [event_view(x, calendar['id']) for x in raw.get('items', [])],
+        return {'events': [event_view(x, calendar['id']) for x in raw.get('items', []) if x.get('status') != 'cancelled'],
                 'next_page_token': raw.get('nextPageToken'), 'timezone': raw.get('timeZone')}
 
 

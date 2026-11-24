@@ -163,7 +163,7 @@ def initialize_database() -> None:
                         ON chat_messages(conversation_id, sequence)""")
         turn_columns = {row['name'] for row in conn.execute('PRAGMA table_info(chat_turns)')}
         for name, definition in {'selection_json': 'TEXT', 'source_capture_id': 'INTEGER REFERENCES captures(id)',
-                                 'plan_locked': 'INTEGER NOT NULL DEFAULT 0'}.items():
+                                 'plan_locked': 'INTEGER NOT NULL DEFAULT 0', 'superseded_by': 'TEXT'}.items():
             if name not in turn_columns:
                 conn.execute(f'ALTER TABLE chat_turns ADD COLUMN {name} {definition}')
         conn.execute("""
@@ -191,6 +191,19 @@ def initialize_database() -> None:
             turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
             kind TEXT NOT NULL, status TEXT NOT NULL, question TEXT NOT NULL, payload TEXT NOT NULL,
             created_at TEXT NOT NULL, expires_at TEXT, resolved_by TEXT)''')
+        action_columns = {row['name'] for row in conn.execute('PRAGMA table_info(agent_actions)')}
+        for name in ('undo_at', 'undo_expected_revision', 'external_lease_until', 'undo_started_at'):
+            if name not in action_columns:
+                conn.execute(f'ALTER TABLE agent_actions ADD COLUMN {name} TEXT')
+        conn.execute('''CREATE TABLE IF NOT EXISTS chat_edits (
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, original_message_id TEXT NOT NULL, original_turn_id TEXT NOT NULL,
+            replacement_turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(conversation_id,request_id))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS agent_undo_requests (
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY(conversation_id,request_id))''')
         conn.execute('''CREATE TABLE IF NOT EXISTS ai_turn_usage (
             turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
             attempt INTEGER NOT NULL, created_at TEXT NOT NULL, metrics TEXT NOT NULL,

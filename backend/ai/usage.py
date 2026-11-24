@@ -30,6 +30,11 @@ def _size(value):
     return len(json.dumps(value, ensure_ascii=True, separators=(',', ':')))
 
 
+def _tool_name(name):
+    from backend.ai import read_tools, write_tools, calendar_tools
+    return name if name in read_tools.MODELS or name in write_tools.MODELS or name in calendar_tools.READS or name in calendar_tools.WRITES else 'unsupported'
+
+
 def request(client, phase, iteration, **payload):
     meter = _active.get()
     if meter is None:
@@ -49,6 +54,7 @@ def request(client, phase, iteration, **payload):
                    output_tokens=_integer(_field(details, 'output_tokens')),
                    total_tokens=_integer(_field(details, 'total_tokens')),
                    tool_calls=sum(item.type == 'function_call' for item in response.output),
+                   tool_names=[_tool_name(item.name) for item in response.output if item.type == 'function_call'],
                    status='completed' if response.status == 'completed' else 'incomplete')
         if row['input_tokens'] is not None and row['cached_input_tokens'] is not None:
             row['uncached_input_tokens'] = row['input_tokens'] - row['cached_input_tokens']
@@ -62,8 +68,7 @@ def tool(name, raw_chars, sent_chars, elapsed_ms, reused=False):
     meter = _active.get()
     if meter is not None:
         # Only allowlisted names, sizes and timing: no arguments, results or exception text.
-        from backend.ai import read_tools, write_tools
-        safe_name = name if name in read_tools.MODELS or name in write_tools.MODELS else 'unsupported'
+        safe_name = _tool_name(name)
         meter.tools.append({'name': safe_name, 'raw_chars': raw_chars, 'sent_chars': sent_chars,
                             'latency_ms': round(elapsed_ms, 3), 'reused': bool(reused)})
 

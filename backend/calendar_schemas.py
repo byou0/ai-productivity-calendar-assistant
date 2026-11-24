@@ -125,6 +125,8 @@ class EventRead(BaseModel):
     start: dict
     end: dict
     status: str
+    transparency: str = 'opaque'
+    self_response_status: str | None = None
     html_link: str | None = None
     recurring_event_id: str | None = None
     organizer_self: bool = False

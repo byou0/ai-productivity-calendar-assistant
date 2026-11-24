@@ -12,6 +12,7 @@ from openai import OpenAI, APIConnectionError, APIStatusError, APITimeoutError, 
 from backend.ai import read_tools, write_tools, usage, context
 from hashlib import sha256
 from backend.ai.instructions import INSTRUCTIONS
+from backend.ai import calendar_tools
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +46,8 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     def context_chars():
         return len(json.dumps([item for item in inputs if item is not policy_message and item is not clock_message]))
     definitions = read_tools.tool_definitions() + (write_tools.definitions() if getattr(execute_tool, 'write_enabled', False) else [])
+    if getattr(execute_tool, 'write_enabled', False):
+        definitions += calendar_tools.definitions()
     cache_key = 'dehaze-' + sha256((model + INSTRUCTIONS + context.dumps(definitions)).encode()).hexdigest()[:24]
     deadline = monotonic() + 120
     calls_seen, result_chars = set(), 0
@@ -56,8 +59,17 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                     raise ProviderFailure("tool_time_limit", "The request took too long. Your message and recorded action outcomes are saved; you can retry the reply.")
                 if context_chars() > 80000:
                     raise ProviderFailure("context_limit", "The retrieved context is too large. Your message is saved; try a narrower question in a new conversation.", False)
-                allow_tools = execute_tool is not None and round_index < read_tools.MAX_ROUNDS and len(calls_seen) < read_tools.MAX_CALLS
-                options = {"tools": definitions, "tool_choice": "auto" if allow_tools else "none"} if execute_tool else {}
+                summary_only = getattr(execute_tool, 'summary_only', False)
+                can_execute_tools = execute_tool is not None and not summary_only and round_index < read_tools.MAX_ROUNDS and len(calls_seen) < read_tools.MAX_CALLS
+                # Keep the final planning response voluntary: no calls means the
+                # model finished the whole plan; another requested call means it
+                # still needs work, which we reject without executing it. Forcing
+                # tool_choice=none here cannot distinguish those two situations.
+                options = {"tools": definitions, "tool_choice": "none" if summary_only else "auto"} if execute_tool else {}
+                if execute_tool is not None:
+                    clock_message['content'] = runtime + (
+                        f" Remaining executable tool rounds: {max(0, read_tools.MAX_ROUNDS - round_index)};"
+                        f" remaining tool calls: {read_tools.MAX_CALLS - len(calls_seen)}.")
                 response = usage.request(client, "planning", round_index + 1,
                     model=model, input=inputs, prompt_cache_key=cache_key,
                     store=False, max_output_tokens=2000, timeout=min(45.0, remaining),
@@ -67,10 +79,10 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                     raise ProviderFailure("incomplete_response", "The reply did not finish. Your message is saved; you can retry it.")
                 calls = [item for item in response.output if item.type == "function_call"]
                 if not calls:
-                    if not allow_tools and getattr(execute_tool, 'has_planned', lambda: False)():
-                        raise ProviderFailure('tool_limit', 'The action plan reached the tool limit before it could be completed. No planned changes were applied. Start a narrower request in a new conversation.', False)
-                    if execute_tool is not None and hasattr(execute_tool, 'finalize'):
+                    if execute_tool is not None and not summary_only and hasattr(execute_tool, 'finalize'):
                         outcome = execute_tool.finalize()
+                        if getattr(execute_tool, 'pending_interaction', lambda: False)():
+                            return ''
                         if outcome.get('actions'):
                             remaining = deadline - monotonic()
                             if remaining <= 0:
@@ -83,8 +95,8 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                                 store=False, max_output_tokens=2000, timeout=min(45.0, remaining),
                                 tool_choice='none', **model_options)
                     break
-                if not allow_tools or len(calls_seen) + len(calls) > read_tools.MAX_CALLS:
-                    raise ProviderFailure("tool_limit", "The request exceeded the tool-call limit. Your message and recorded outcomes are saved; start a narrower request in a new conversation.", False)
+                if not can_execute_tools or len(calls_seen) + len(calls) > read_tools.MAX_CALLS:
+                    raise ProviderFailure("tool_limit", "The tool budget was reached. Your message and recorded action outcomes are saved. Retry this reply in the same conversation; completed actions will not repeat.")
                 inputs.extend(item.model_dump(mode="json", exclude_none=True) for item in response.output)
                 for call in calls:
                     if call.call_id in calls_seen or len(call.arguments) > 8000:
@@ -95,6 +107,9 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                     if result_chars > read_tools.MAX_TOTAL_RESULT_CHARS:
                         raise ProviderFailure("tool_result_limit", "The question retrieved too much data. Try a narrower question.", False)
                     inputs.append({"type": "function_call_output", "call_id": call.call_id, "output": result})
+                if getattr(execute_tool, 'pending_interaction', lambda: False)():
+                    # Backend questions are complete replies, without another model request.
+                    return ''
         if response.status != "completed":
             raise ProviderFailure("incomplete_response", "The reply did not finish. Your message is saved; you can retry it.")
         text = response.output_text.strip()

@@ -76,7 +76,7 @@ def find_items(args, lower, upper, timezone="UTC"):
         result['records'] = [project(row, timezone) for row in result['records']]
         result["search"] = {"query": args.query, "match": "literal_substring", "order": args.order}
         if args.query is not None and not result["records"]:
-            result["search"]["notice"] = "No literal matches in this page and filter scope. This does not establish that no relevant items exist. Try reasonable alternative terms or a broader bounded query; do not broaden completion/archive/type scope without reason."
+            result["search"]["notice"] = "No literal matches in this filter scope. For existing-record lookup, try reasonable alternative terms before claiming absence. For a new capture, this empty result does not block creation; do not exhaustively search to prove absence. Keep completion/archive/type scope appropriate."
         return result
 
 

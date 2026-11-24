@@ -9,9 +9,11 @@ from uuid import uuid4
 from pydantic import ValidationError
 from backend.database import get_connection
 from backend.ai import write_tools
+from backend.ai import calendar_tools
+from backend.services.calendar_errors import CalendarFailure
 from backend.schemas import ItemUpdate, ReminderUpdate
 from backend.services import records
-from backend.repositories.conversations import now, ChatConflict
+from backend.repositories.conversations import now, ChatConflict, expire_interactions
 
 
 def error(code, message):
@@ -38,23 +40,36 @@ def current_turn(connection, turn):
 
 
 def target_kind(operation):
+    if operation.endswith('calendar_event'):
+        return 'calendar_event'
     return 'reminder' if operation.endswith('reminder') else 'item'
 
 
 def action_block(row, result=None):
+    row = dict(row)
     result = result if result is not None else json.loads(row['result']) if row['result'] else {}
     args = json.loads(row['arguments'])
     assumptions = list(args.get('assumptions', []))
+    controls = []
+    from backend.services.undo import calendar_compensation
+    if row['status'] == 'succeeded' and not row.get('undo_at'):
+        after = result.get('after')
+        if after and not row.get('undo_started_at'):
+            controls.append({'id': row['id'] + ':edit', 'kind': 'edit',
+                             'label': 'Edit event' if target_kind(row['operation']) == 'calendar_event' else 'Edit item'})
+        if target_kind(row['operation']) != 'calendar_event' or calendar_compensation(row):
+            controls.append({'id': row['id'], 'kind': 'undo', 'label': 'Retry Undo' if row.get('undo_started_at') else 'Undo'})
     if args.get('section_origin') in ('inferred', 'default') and not any(entry['field'] == 'section' for entry in assumptions) and (row['operation'] == 'create_item' or any(change['field'] == 'section' for change in args.get('changes', []))):
         section = (result.get('after') or {}).get('section')
         if section:
             assumptions.append({'field': 'section', 'origin': args['section_origin'], 'show_to_user': False, 'explanation': 'Section selected from the request: ' + {'in_focus': 'In Focus', 'on_horizon': 'On the Horizon', 'inbox': 'Thought Inbox', 'cleared': 'Cleared'}[section] + '.'})
-    return {'type': 'action_result', 'action_id': row['id'], 'operation': row['operation'],
-            'status': row['status'], 'summary': result.get('summary', 'Action cancelled' if row['status'] == 'cancelled' else 'Awaiting confirmation'),
+    return {'type': 'action_result', 'action_id': row['id'], 'source_turn_id': row['turn_id'], 'operation': row['operation'],
+            'status': 'processing' if row['status'] in ('ready', 'executing') else row['status'], 'summary': result.get('summary', 'Action cancelled' if row['status'] == 'cancelled' else 'Awaiting confirmation'),
             'resource_kind': target_kind(row['operation']), 'resource_id': result.get('resource_id'),
             'before': result.get('before'), 'after': result.get('after'),
             'assumptions': assumptions,
-            'error': result.get('error'), 'controls': []}
+            'error': result.get('error'), 'undone': bool(row.get('undo_at')),
+            'controls': controls}
 
 
 def interaction_block(row):
@@ -71,8 +86,7 @@ def action_rows(connection, turn_id):
 
 def context(turn):
     with closing(get_connection()) as connection:
-        connection.execute("UPDATE agent_interactions SET status='expired' WHERE conversation_id=? AND status='pending' AND expires_at IS NOT NULL AND expires_at<?", (turn['conversation_id'], now()))
-        connection.execute("UPDATE agent_actions SET status='cancelled' WHERE status='pending_confirmation' AND turn_id IN (SELECT turn_id FROM agent_interactions WHERE status='expired' AND conversation_id=?)", (turn['conversation_id'],))
+        expire_interactions(connection, turn['conversation_id'])
         connection.commit()
         pending = [interaction_block(row) for row in connection.execute("SELECT * FROM agent_interactions WHERE conversation_id=? AND status='pending' ORDER BY created_at", (turn['conversation_id'],))]
         actions = [action_block(row) for row in action_rows(connection, turn['id']) if row['status'] != 'planned']
@@ -80,13 +94,14 @@ def context(turn):
         for row in connection.execute('SELECT * FROM agent_interactions WHERE resolved_by=?', (turn['user_message_id'],)):
             resolved.append({'interaction': interaction_block(row), 'details': json.loads(row['payload']),
                              'action_results': [action_block(action) for action in action_rows(connection, row['turn_id']) if action['status'] != 'planned']})
-        return {'pending_interactions': pending, 'recorded_actions_for_this_submission': actions,
+        locked = connection.execute('SELECT plan_locked FROM chat_turns WHERE id=?', (turn['id'],)).fetchone()['plan_locked']
+        return {'plan_locked': bool(locked), 'pending_interactions': pending, 'recorded_actions_for_this_submission': actions,
                 'resolved_interactions_for_current_reply': resolved,
                 'retry_policy': 'Recorded successful actions must not be repeated; plan is locked after execution. Resolve pending interactions rather than recreating actions.'}
 
 
 def stage(turn, operation, arguments):
-    model = write_tools.MODELS[operation]
+    model = write_tools.MODELS.get(operation) or calendar_tools.WRITES[operation]
     try:
         parsed = model.model_validate_json(arguments)
     except (ValidationError, ValueError):
@@ -95,7 +110,12 @@ def stage(turn, operation, arguments):
         return clarify(turn, parsed)
     if operation == 'resolve_interaction':
         return resolve(turn, parsed)
-    payload = parsed.model_dump(mode='json')
+    try:
+        payload = calendar_tools.prepare(operation, parsed) if operation in calendar_tools.WRITES else parsed.model_dump(mode='json')
+    except CalendarFailure as failure:
+        return {'ok': False, 'error': {'code': failure.code, 'message': failure.message, 'retryable': failure.retryable}}
+    except ValueError:
+        return error('invalid_arguments', 'Use valid Calendar changes and schedules.')
     try:
         if operation == 'update_item':
             ItemUpdate.model_validate(write_tools.changes_dict(parsed.changes))
@@ -124,7 +144,7 @@ def stage(turn, operation, arguments):
             targets[f"item:{parent['id']}"] = parent['revision']
             payload['_target_title'] = f"Reminder for {parent['title']}"
         record_id = payload.get('item_id') if target_kind(operation) == 'item' else payload.get('reminder_id')
-        if operation.startswith(('update_', 'delete_')):
+        if operation.startswith(('update_', 'delete_')) and operation not in calendar_tools.WRITES:
             kind = target_kind(operation)
             existing = records.snapshot(connection, kind, record_id)
             if existing is None:
@@ -161,7 +181,7 @@ def stage(turn, operation, arguments):
 def preview(row):
     args = json.loads(row['arguments'])
     title = args.get('item', {}).get('title') or args.get('_target_title')
-    target = args.get('item_id') or args.get('reminder_id')
+    target = args.get('item_id') or args.get('reminder_id') or args.get('event_id')
     return {'action_id': row['id'], 'operation': row['operation'], 'target_id': target,
             'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_')}}
 
@@ -174,6 +194,12 @@ def threshold():
 
 
 def finalize(turn):
+    outcome = finalize_workspace(turn)
+    calendar_tools.execute_pending(turn)
+    return calendar_tools.refresh_results(outcome)
+
+
+def finalize_workspace(turn):
     with closing(get_connection()) as connection, connection:
         connection.execute('BEGIN IMMEDIATE')
         state = current_turn(connection, turn)
@@ -188,6 +214,8 @@ def finalize(turn):
         for row in rows:
             args = json.loads(row['arguments'])
             affected.update(args['_targets'])
+            if row['operation'] in calendar_tools.WRITES and args.get('event_id'):
+                affected.add('calendar:' + args['calendar_id'] + ':' + args['event_id'])
             if row['operation'].startswith('create_'):
                 affected.add('new:' + row['id'])
         risky = any(row['operation'].startswith('delete_') or json.loads(row['arguments'])['scope'] != 'specific' for row in rows)
@@ -216,6 +244,10 @@ def finalize(turn):
 
 
 def validate_targets(connection, args, updated=None):
+    if '_calendar_account' in args:
+        row = connection.execute('SELECT generation FROM calendar_accounts WHERE id=?', (args['_calendar_account'],)).fetchone()
+        if not row or row['generation'] != args['_calendar_generation']:
+            raise records.RecordConflict('The Google connection changed. Request a fresh operation.')
     if '_cascade_before' in args:
         actual = {str(row['id']): row['revision'] for row in connection.execute('SELECT id,revision FROM reminders WHERE item_id=?', (args['item_id'],))}
         expected = {str(row['id']): row['revision'] for row in args['_cascade_before']}
@@ -239,6 +271,13 @@ def execute_rows(connection, source_turn, rows):
         try:
             validate_targets(connection, args, updated)
             kind = target_kind(operation)
+            if operation in calendar_tools.WRITES:
+                result = {'before': args.get('_before'), 'after': None, 'resource_id': args.get('event_id'),
+                          'summary': 'Calendar action queued for validated execution'}
+                connection.execute("UPDATE agent_actions SET status='ready',result=? WHERE id=?", (json.dumps(result), row['id']))
+                connection.execute('RELEASE agent_action')
+                results.append(action_block({**row, 'status': 'ready', 'result': json.dumps(result)}))
+                continue
             record_id = args.get('item_id') if kind == 'item' else args.get('reminder_id')
             if operation == 'create_item':
                 data = args['item']
@@ -275,6 +314,9 @@ def execute_rows(connection, source_turn, rows):
             title = (after or before or {}).get('title') or f'{kind} {record_id}'
             result = {'resource_id': record_id, 'before': before, 'after': after,
                       'summary': f"{operation.replace('_', ' ').capitalize()}: {title}"}
+            if kind == 'reminder' and (after or before):
+                parent = records.snapshot(connection, 'item', (after or before)['item_id'])
+                result['parent_revision'] = parent['revision'] if parent else None
             if operation == 'delete_item':
                 result['affected_reminder_revisions'] = {key: value for key, value in args['_targets'].items() if key.startswith('reminder:')}
                 result['affected_reminders_before'] = args['_cascade_before']
@@ -315,26 +357,46 @@ def clarify(turn, args):
         return {'ok': True, 'interaction': interaction_block(connection.execute('SELECT * FROM agent_interactions WHERE id=?', (identifier,)).fetchone())}
 
 
+def invalidate_failed_interactions(turn):
+    with closing(get_connection()) as connection, connection:
+        current_turn(connection, turn)
+        connection.execute("UPDATE agent_interactions SET status='cancelled' WHERE turn_id=? AND status='pending'", (turn['id'],))
+        connection.execute("UPDATE agent_actions SET status='cancelled' WHERE turn_id=? AND status='pending_confirmation'", (turn['id'],))
+
+
 def resolve(turn, args):
     with closing(get_connection()) as connection, connection:
         connection.execute('BEGIN IMMEDIATE'); current_turn(connection, turn)
         row = connection.execute('SELECT * FROM agent_interactions WHERE id=? AND conversation_id=?', (args.interaction_id, turn['conversation_id'])).fetchone()
         if row is None:
             return error('not_found', 'Unknown interaction in this conversation.')
+        if row['status'] in ('expired', 'cancelled'):
+            return error('interaction_' + row['status'], 'This interaction is no longer active. Restore the conversation and use the current question or preview.')
         if row['status'] != 'pending':
             return {'ok': True, 'interaction': interaction_block(row), 'message': 'Already resolved; no actions repeated.'}
         if row['expires_at'] and row['expires_at'] < now():
             connection.execute("UPDATE agent_interactions SET status='expired' WHERE id=?", (row['id'],))
             return error('interaction_expired', 'This confirmation expired. Request a fresh preview.')
         payload = json.loads(row['payload'])
+        if row['turn_id'] == turn['id']:
+            return error('answer_required', 'The original request is not an answer to its own clarification.')
         selection = json.loads(turn.get('selection_json') or 'null')
         text = connection.execute('SELECT text FROM chat_messages WHERE id=?', (turn['user_message_id'],)).fetchone()['text']
         trusted = next((control for control in payload.get('controls', []) if selection and selection.get('interaction_id') == row['id'] and selection.get('control_id') == control['id']), None)
-        if row['kind'] == 'confirmation':
+        if row['kind'] == 'confirmation' and payload.get('calendar_conflict') and args.decision == 'answer':
+            # Choosing a different time cancels only this fixed proposal. Its full
+            # preview remains available to the model for the next scheduling turn.
+            for identifier in payload['action_ids']:
+                connection.execute("UPDATE agent_actions SET status='cancelled' WHERE id=? AND status='pending_confirmation'", (identifier,))
+            payload['answer'] = text
+            results = []
+        elif row['kind'] == 'confirmation':
             normalized = text.casefold().strip().strip('.!')
             pending_count = connection.execute("SELECT count(*) FROM agent_interactions WHERE conversation_id=? AND kind='confirmation' AND status='pending'", (turn['conversation_id'],)).fetchone()[0]
             consent = trusted and trusted['kind'] == args.decision
             consent = consent or (pending_count == 1 and normalized in ({'yes', 'confirm', 'yes please', 'yes, please', 'go ahead', 'do it', 'yes, do it'} if args.decision == 'confirm' else {'no', 'cancel', 'no thanks', 'never mind'}))
+            if payload.get('calendar_conflict') and pending_count == 1 and args.decision == 'confirm':
+                consent = consent or normalized in {'schedule anyway', 'schedule it anyway', 'yes, schedule anyway', 'yes schedule anyway'}
             if args.decision not in ('confirm', 'cancel') or not consent:
                 return error('confirmation_required', 'Use Confirm/Cancel, or reply explicitly yes or no to the single pending confirmation.')
             rows = [dict(connection.execute('SELECT * FROM agent_actions WHERE id=?', (identifier,)).fetchone()) for identifier in payload['action_ids']]
@@ -344,12 +406,20 @@ def resolve(turn, args):
                         validate_targets(connection, json.loads(action['arguments']))
                 except records.RecordConflict:
                     connection.execute("UPDATE agent_interactions SET status='expired' WHERE id=?", (row['id'],))
-                    connection.execute("UPDATE agent_actions SET status='cancelled' WHERE turn_id=? AND status='pending_confirmation'", (row['turn_id'],))
+                    for action in rows:
+                        connection.execute("UPDATE agent_actions SET status='cancelled' WHERE id=? AND status='pending_confirmation'", (action['id'],))
                     return error('stale_revision', 'The fixed preview changed. No actions executed; request a fresh preview.')
+                if payload.get('calendar_conflict'):
+                    for action in rows:
+                        values = json.loads(action['arguments'])
+                        values['_approved_conflicts'] = payload['conflict_signatures']
+                        action['arguments'] = json.dumps(values)
+                        connection.execute('UPDATE agent_actions SET arguments=? WHERE id=?', (action['arguments'], action['id']))
                 source = dict(connection.execute('SELECT * FROM chat_turns WHERE id=?', (row['turn_id'],)).fetchone())
                 results = execute_rows(connection, source, rows)
             else:
-                connection.execute("UPDATE agent_actions SET status='cancelled' WHERE turn_id=? AND status='pending_confirmation'", (row['turn_id'],))
+                for action in rows:
+                    connection.execute("UPDATE agent_actions SET status='cancelled' WHERE id=? AND status='pending_confirmation'", (action['id'],))
                 results = []
         else:
             if args.decision not in ('answer', 'cancel'):
@@ -367,6 +437,10 @@ def resolve(turn, args):
             results = []
         status = 'cancelled' if args.decision == 'cancel' else 'resolved'
         connection.execute('UPDATE agent_interactions SET status=?,payload=?,resolved_by=? WHERE id=?', (status, json.dumps(payload), turn['user_message_id'], row['id']))
+        if row['kind'] == 'confirmation' and (args.decision in ('confirm', 'cancel') or trusted):
+            # A confirmation/choice click authorizes only its fixed plan, not
+            # additional model-proposed mutations in the acknowledgement turn.
+            connection.execute('UPDATE chat_turns SET plan_locked=1 WHERE id=?', (turn['id'],))
         return {'ok': True, 'actions': results, 'status': status, 'answer': text}
 
 
@@ -378,7 +452,9 @@ def blocks(turn, connection=None):
     resolved = connection.execute('SELECT turn_id FROM agent_interactions WHERE resolved_by=?', (turn['user_message_id'],)).fetchall()
     for source in resolved:
         actions.extend(action_block(row) for row in action_rows(connection, source['turn_id']) if row['status'] != 'planned')
-    interactions = [interaction_block(row) for row in connection.execute('SELECT * FROM agent_interactions WHERE conversation_id=? AND (turn_id=? OR resolved_by=?) ORDER BY created_at', (turn['conversation_id'], turn['id'], turn['user_message_id']))]
+    interactions = [interaction_block(row) for row in connection.execute('''SELECT * FROM agent_interactions WHERE conversation_id=?
+        AND (turn_id=? OR resolved_by=? OR turn_id IN (SELECT turn_id FROM agent_interactions WHERE resolved_by=?)) ORDER BY created_at''',
+        (turn['conversation_id'], turn['id'], turn['user_message_id'], turn['user_message_id']))]
     unique = {block['action_id']: block for block in actions}
     return list(unique.values()) + interactions
 

@@ -66,5 +66,10 @@ export function chatIdFromHash() {
 export function submissionWasAccepted(outbox, messages) {
   if (!outbox) return false
   if (outbox.kind === 'message') return messages.some((message) => message.client_message_id === outbox.body.client_message_id)
+  if (outbox.kind === 'edit') return messages.some((message) => message.client_message_id === outbox.body.request_id)
   return messages.some((message) => message.turn_id === outbox.turnId && message.attempt > outbox.baseAttempt)
+}
+
+export function canAnswerInteraction(latest, outbox, loading) {
+  return Boolean(latest?.status === 'succeeded' && !outbox && !loading)
 }

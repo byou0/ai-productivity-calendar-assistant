@@ -43,6 +43,12 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
   }, [])
 
   useEffect(() => {
+    const changed = () => setRefresh((value) => value + 1)
+    window.addEventListener('dehaze:calendar-changed', changed)
+    return () => window.removeEventListener('dehaze:calendar-changed', changed)
+  }, [])
+
+  useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false; clearInterval(authorization.current) }
   }, [])
@@ -94,6 +100,8 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
         if (controller.signal.aborted) return
         const destination = calendars.find((entry) => entry.id === initialTarget.calendarId)
           || { id: initialTarget.calendarId, title: 'Selected calendar', access_role: 'reader' }
+        setCalendarId(fresh.calendar_id)
+        setDay(fresh.start.date || localDateKey(new Date(fresh.start.dateTime)))
         setEditor({ event: fresh, calendar: destination }); onTargetHandled?.(null)
       })
       .catch((failure) => {

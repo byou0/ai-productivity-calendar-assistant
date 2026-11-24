@@ -20,6 +20,8 @@
 .chat-message-label { display: flex; gap: 15px; justify-content: space-between; font-size: 10px; color: #708466; margin-bottom: 10px; font-weight: 600; }
 .chat-message-label time { font-size: 9px; color: #98a38c; font-weight: 400; }
 .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.85; }
+.chat-edit-form textarea { display: block; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: white; font: inherit; margin-bottom: 8px; }
+.chat-edit-form .field-hint { margin: 8px 0; }
 .chat-thinking { font-size: 12px; color: #80936f; }
 .chat-reply-error { font-size: 12px; line-height: 1.7; color: #9a6652; }
 .chat-reply-error .button { margin-top: 12px; }
@@ -36,6 +38,7 @@
 @media (max-width: 1200px) { .chat-layout { grid-template-columns: 180px minmax(0, 1fr); } .chat-messages { padding: 16px; } }
 
 .chat-action, .chat-interaction { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; line-height: 1.7; }
+.chat-action > .text-button + .text-button { margin-inline-start: 16px; }
 .interaction-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 .quick-capture-panel { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 24px; background: #fffefa; overflow: hidden; }

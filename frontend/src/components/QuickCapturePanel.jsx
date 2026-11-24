@@ -3,7 +3,7 @@ import ChatPage from './ChatPage'
 import QuickCapture from './QuickCapture'
 import Icon from './Icon'
 
-export default function QuickCapturePanel({ active, onCreate, disabled, onDataChanged }) {
+export default function QuickCapturePanel({ active, onCreate, disabled, onDataChanged, onEditResource }) {
   const [manual, setManual] = useState(false)
   const [open, setOpen] = useState(true)
   return <section className="quick-capture-panel" hidden={!active} aria-label="Quick Capture">
@@ -13,7 +13,7 @@ export default function QuickCapturePanel({ active, onCreate, disabled, onDataCh
       </div>
     </header>
     <div id="quick-capture-content" hidden={!open}>
-      <div hidden={manual}><ChatPage active={active && open && !manual} compact onDataChanged={onDataChanged} /></div>
+      <div hidden={manual}><ChatPage active={active && open && !manual} compact onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
       <div hidden={!manual}><QuickCapture embedded onCreate={onCreate} disabled={disabled} /></div>
     </div>
   </section>

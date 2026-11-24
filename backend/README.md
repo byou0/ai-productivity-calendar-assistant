@@ -19,7 +19,8 @@ Google Calendar's optional backend endpoints, OAuth setup, request examples and
 limitations are documented in [CALENDAR.md](CALENDAR.md). Use
 http://localhost:8000/docs for its browser-bound OAuth flow, or connect through the
 React Calendar page on localhost. Calendar events remain separate from local tasks
-and reminders; AI calendar tools are not enabled.
+and reminders. Chat and Quick Capture use the same Calendar services through
+validated agent tools.
 
 ## Configuration
 
@@ -139,6 +140,23 @@ Available tools:
 - Write: `create_item`, `update_item`, `delete_item`, `create_reminder`,
   `update_reminder`, `delete_reminder`.
 - Interactions: `request_clarification`, `resolve_interaction`.
+- Calendar read: `calendar_status` (includes preferred calendar), `list_calendars`,
+  `list_calendar_events`, `get_calendar_event`.
+- Calendar write: `create_calendar_event`, `update_calendar_event`,
+  `delete_calendar_event`. See [CALENDAR.md](CALENDAR.md#agent-access).
+
+For reminder capture, the agent searches for a matching item first. It reuses one
+confident match, asks about multiple plausible matches, or creates the missing
+parent item and its attached reminder in the same plan. A reminder date does not
+automatically become a task deadline. A date without an hour creates a sticky
+date-only reminder; notification delivery remains unavailable.
+
+Relative dates use the submitted IANA timezone and the current server clock.
+Weeks start Monday. `next <weekday>` means that weekday in the next Monday–Sunday
+week; an unqualified weekday means its upcoming occurrence, including today.
+Context that materially contradicts this convention requires clarification.
+Successful replies show the resolved date. Clarification uses one question block
+with optional suggestions and accepts conversational answers.
 
 The agent interprets informal references and scheduling context. Explicit section
 choices are preserved; inferred placement can change with deadline/urgency context.
@@ -181,16 +199,85 @@ repeat committed writes. It can incur another provider request. An unresolved re
 blocks later submissions; expired processing becomes a saved error on the next read.
 Reload/navigation never resubmits actions.
 
+Tool-budget failures can be retried in the same conversation. Uncommitted proposals
+are replanned; finalized plans stay locked and successful mutations are never
+replayed. After recovery of a finalized plan, the model only summarizes the saved
+outcomes. Partial success remains visible through individual action results.
+
+A saved clarification or confirmation is a complete assistant reply even without
+ordinary text. Its controls and free-text replies remain usable after reload and
+promotion. Legacy empty-response failures with valid saved questions are repaired
+on restoration without calling the model or replaying tools. Genuine failures
+cancel their pending controls before retry; expired/superseded controls cannot
+execute. The original request cannot answer its own question during a retry.
+
 Deleting a conversation refuses active processing (409) and otherwise returns 204,
 including repeat deletion. Messages and Chat metadata are removed; tasks, notes,
 captures, and reminders remain.
+
+### Message corrections and action controls
+
+Both Chat presentations use these endpoints under `/chat/conversations/{id}`:
+
+| Method | Path | Body |
+| --- | --- | --- |
+| POST | `/messages/{message_id}/edit` | `request_id` (UUID), `text`, `expected_attempt` (integer) |
+| POST | `/actions/{action_id}/undo` | `request_id` (UUID) |
+| POST | `/turns/{source_turn_id}/undo` | `request_id` (UUID) |
+
+Only the latest completed user message can be edited. The backend creates a
+replacement turn, excludes the superseded turn from visible/model history, cancels
+its pending controls, and retains original messages and journals for audit. Retry
+the same edit with the same request ID after an uncertain response. Earlier
+conversation context remains unchanged. Editing never reverses saved changes:
+committed actions must first be undone where supported, or corrected through their
+resource editor/new message. Uncertain Calendar writes must be recovered before
+editing the message. Concurrent/stale edits return 409.
+
+Undo supports item/note and reminder creation, updates and deletion restoration,
+including category, completion and archive changes. It restores saved snapshots
+with fresh revisions; it does not use the model. Item deletion restoration includes
+the recorded attached reminders. Original capture text is retained. Later changes,
+reused IDs, missing/changed reminder parents, or added dependencies return 409
+instead of overwriting work. Undo a newly created item's reminders first, or use
+the workspace group control. Selected workspace reversals are atomic: a conflict
+reverses none of them. Calendar actions are excluded from group Undo.
+
+Undo state and request IDs persist across reloads and temporary-conversation
+promotion. Repeated Undo is harmless. Action blocks expose `source_turn_id`,
+`undone`, and backend-issued Edit/Undo controls. **Edit item** opens the existing
+item editor with fresh data (including its reminders). **Edit event** opens Calendar
+and retrieves the exact event again before using the existing event editor.
+**Edit message** only changes conversational input.
+
+Calendar creation Undo deletes the journaled event only if its current ETag still
+matches. Update Undo restores only the changed fields, and is offered only when
+valid prior values/timezone metadata are present. Both use the shared Calendar
+service, connection generation, ownership checks and a stable external operation
+key. Later external/manual changes cause a conflict instead of being overwritten.
+Google deletion has no Undo: the available snapshot cannot faithfully recreate it.
+Calendar actions remain excluded from grouped workspace Undo. Retry an unfinished
+Calendar Undo using its card; retry state survives reload. Active Undo temporarily
+blocks deleting its conversation. Calendar mutations refresh connected views.
+Deleting a conversation also deletes its journals and future Undo access, while
+leaving its saved resources intact.
+
+Startup applies additive migrations: `chat_turns.superseded_by`; action fields
+`undo_at`, `undo_expected_revision`, `external_lease_until`, `undo_started_at`; and the `chat_edits`
+and `agent_undo_requests` tables. Existing messages and application records are
+preserved. No Calendar event synchronization or automatic cleanup is introduced.
 
 ### Limits and storage
 
 A turn allows four tool rounds and ten calls, 24,000 serialized characters per tool
 result, 80,000-character result/context budgets, 45-second provider request
 timeouts, and a 120-second tool-loop budget. Incomplete plans are not applied when
-limits are reached. Committed outcomes remain visible if their final summary fails.
+limits are reached. After the last executable round, the model can voluntarily
+finish planning; if it instead requests another tool, that call is rejected and
+staged changes remain unapplied. This completion check does not increase the tool
+budget. Fresh search results already contain item IDs/revisions for updates;
+another detail read is needed only for missing or stale information.
+Committed outcomes remain visible if their final summary fails.
 Full history and journals remain in SQLite; model-facing snapshots are compacted
 without dropping dialogue, IDs, revisions or pending interactions.
 
@@ -221,6 +308,10 @@ missing from failed requests is explicitly unknown. Attempts are separate: inclu
 all attempts when measuring spending, but do not add attempt totals to their own
 individual request totals. Timing excludes browser transport and the diagnostic
 persistence write. Metrics contain no message text, keys, arguments or record payloads.
+New per-request `tool_names` contains allowlisted names only, including requests
+rejected before execution. Request tool iterations may therefore exceed executed
+tool iterations/call counts. Older metrics lack these names. Calendar tools are
+identified by name rather than grouped as unsupported tools.
 
 ### Cost estimates
 

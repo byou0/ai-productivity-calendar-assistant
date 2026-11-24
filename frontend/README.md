@@ -139,6 +139,31 @@ Deletion and broad plans require a fixed preview and Confirm/Cancel. Questions a
 accept ordinary replies and proposed choices. Stale previews must be refreshed before
 execution. Dashboard records refresh after Chat requests.
 
+The latest completed user message has an **Edit message** action with Save and Cancel.
+Enter saves the correction; Shift+Enter inserts a line. Regeneration preserves
+earlier context and cancels superseded pending controls. Editing does not reverse
+saved actions: Undo supported changes first, or send a new correction.
+
+Successful workspace action cards expose **Undo**. Multi-action requests also
+offer **Undo workspace actions**. Reversals affect saved data and refresh the
+dashboard; later edits cause a conflict rather than being overwritten. Undo state
+survives refresh and Continue in AI Chat. **Edit item** opens the existing item and
+reminder editor with current data. **Edit event** navigates to Calendar, retrieves
+the exact event and opens the existing editor; saving uses its current ETag.
+Calendar creation and supported updates offer per-action **Undo** with version
+checks. Later changes cause a conflict. An unfinished operation displays **Retry
+Undo**; deleted Google events cannot be restored. No Calendar Undo is included in
+workspace group reversal. These controls also appear in Quick Capture.
+These controls and message editing use the same component in Quick Capture.
+
+Connected Google Calendar can be queried and modified through either Chat
+presentation. Deletions require confirmation, and ambiguous event references need
+clarification. Event changes refresh Calendar and the Overview calendar. For an
+uncertain Calendar error, use Retry reply to recover the same operation safely.
+Reminder capture can create a missing associated task without asking permission;
+dates without times are saved as date-only reminders, without delivering a
+notification. Clarification appears once, with optional suggestions.
+
 Use Delete chat in the selected thread's header to remove its saved history and
 local draft. Tasks, notes, captures and reminders remain. Deletion is unavailable
 while that chat is processing a reply.
@@ -158,11 +183,22 @@ interactions and action results are stored on the backend.
 Errors preserve pending input. Reload restores processing and interaction state;
 resolved controls stop being active. No OpenAI API key is stored in the browser.
 
+Saved questions are complete replies: choices and the composer stay enabled even
+when there is no separate assistant text. Legacy empty-response/question states
+repair on restoration. Genuine failures disable/cancel old choices and offer safe
+Retry reply where supported, including tool-budget failures in the same chat.
+
+AI Calendar creation/rescheduling checks the target calendar for overlaps. A saved
+conflict prompt offers Schedule anyway, Choose another time, or Cancel. New time
+choices retain the event details and ask for missing scheduling information.
+Availability is rechecked after delayed consent; changed conflicts can prompt
+again. Other calendars are not included, and concurrent Google changes remain
+possible. Existing event editing, Undo and manual Calendar controls are unchanged.
+
 ## Current limits
 
-AI Calendar tools, notification delivery, routines,
-settings and Undo are unavailable. The Overview day timeline uses local task
-deadlines; the Calendar page displays Google events separately. Calendar retains
+Notification delivery, routines, settings and deleted Calendar event restoration remain
+unavailable. Calendar events stay separate from workspace task deadlines. Calendar retains
 the backend's loopback-only local profile model, not authenticated multi-user access.
 
 ## Source layout

@@ -28,10 +28,12 @@ export default function OverviewCalendar(props) {
     const update = () => { if (!document.hidden) setRefresh((value) => value + 1) }
     const interval = window.setInterval(update, 300000)
     window.addEventListener('focus', update)
+    window.addEventListener('dehaze:calendar-changed', update)
     document.addEventListener('visibilitychange', update)
     return () => {
       window.clearInterval(interval)
       window.removeEventListener('focus', update)
+      window.removeEventListener('dehaze:calendar-changed', update)
       document.removeEventListener('visibilitychange', update)
     }
   }, [])

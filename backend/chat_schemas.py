@@ -52,6 +52,22 @@ class RetryRequest(ChatModel):
     retry_request_id: UUID
 
 
+class MessageEdit(ChatModel):
+    request_id: UUID
+    text: str = Field(min_length=1, max_length=8000)
+    expected_attempt: int = Field(ge=1)
+    @field_validator('text')
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError('Message must not be blank')
+        return value
+
+
+class UndoRequest(ChatModel):
+    request_id: UUID
+
+
 class TextBlock(ChatModel):
     type: Literal["text"] = "text"
     text: str
@@ -67,11 +83,13 @@ class ErrorBlock(ChatModel):
 class ActionResultBlock(ChatModel):
     type: Literal['action_result'] = 'action_result'
     action_id: str
+    source_turn_id: str | None = None
     operation: str
-    status: Literal['succeeded', 'failed', 'pending_confirmation', 'cancelled']
+    status: Literal['succeeded', 'failed', 'pending_confirmation', 'cancelled', 'processing']
     summary: str
-    resource_kind: Literal['item', 'reminder']
-    resource_id: int | None = None
+    resource_kind: Literal['item', 'reminder', 'calendar_event']
+    resource_id: int | str | None = None
+    undone: bool = False
     before: dict | None = None
     after: dict | None = None
     assumptions: list[dict] = []

@@ -106,6 +106,18 @@ export default function App() {
     navigate('calendar')
   }
 
+  async function editActionResource(block) {
+    if (block.resource_kind === 'calendar_event') { openCalendar(block.after); return }
+    const id = block.resource_kind === 'reminder' ? block.after.item_id : block.resource_id
+    const fresh = await api.item(id)
+    upsert(fresh); setSelectedId(fresh.id)
+  }
+
+  function agentDataChanged(change) {
+    setRetry((value) => value + 1)
+    if (change?.calendarChanged) window.dispatchEvent(new Event('dehaze:calendar-changed'))
+  }
+
   async function updateItem(id, body) {
     setNotice(null)
     const before = items.find((item) => item.id === id)
@@ -175,8 +187,8 @@ export default function App() {
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         </div>
         <QuickCapturePanel active={['overview', 'tasks', 'inbox'].includes(page)} onCreate={create}
-          disabled={!ready || loading} onDataChanged={() => setRetry((value) => value + 1)} />
-        <ChatPage active={page === 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
+          disabled={!ready || loading} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
+        <ChatPage active={page === 'chat'} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         <div hidden={page === 'chat' || page === 'calendar'}>
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {loading ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>
