@@ -28,6 +28,7 @@ function currentPage() {
 
 export default function App() {
   const [page, setPage] = useState(currentPage)
+  const [quickChatOpen, setQuickChatOpen] = useState(false)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [ready, setReady] = useState(false)
@@ -174,6 +175,16 @@ export default function App() {
         <div hidden={page === 'chat' || page === 'calendar'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         <div hidden={page === 'calendar' || page === 'archive'}><QuickCapture onCreate={create} disabled={!ready || loading} /></div>
+        {['overview', 'tasks', 'inbox'].includes(page) && <div className="quick-chat-toggle">
+          <button type="button" className="button secondary" aria-expanded={quickChatOpen} aria-controls="quick-capture-chat" onClick={() => setQuickChatOpen((open) => !open)}>
+            <Icon name="chat" size={16} />{quickChatOpen ? 'Hide Quick Capture chat' : 'Chat with AI'}
+          </button>
+        </div>}
+        </div>
+        <div id="quick-capture-chat" hidden={page !== 'chat' && (!quickChatOpen || !['overview', 'tasks', 'inbox'].includes(page))}>
+          <ChatPage active={page === 'chat' || (quickChatOpen && ['overview', 'tasks', 'inbox'].includes(page))} compact={page !== 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
+        </div>
+        <div hidden={page === 'chat' || page === 'calendar'}>
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {loading ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>
           {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('tasks', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('tasks', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div>}
@@ -189,7 +200,6 @@ export default function App() {
         </>}
         </div>
         {page === 'calendar' && <CalendarPage initialDay={day} initialTarget={calendarTarget} onTargetHandled={setCalendarTarget} />}
-        <ChatPage active={page === 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
       </main>
     </div>
     {selected && <ItemEditor key={selected.id} item={selected} onClose={() => setSelectedId(null)} onSave={updateItem} onDelete={deleteItem} />}

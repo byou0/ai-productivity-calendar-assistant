@@ -37,3 +37,19 @@
 
 .chat-action, .chat-interaction { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; line-height: 1.7; }
 .interaction-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+.quick-chat-toggle { margin: 12px 0; }
+.chat-layout.chat-compact { grid-template-columns: minmax(0, 1fr); height: 460px; max-height: 70vh; min-height: 360px; margin-bottom: 24px; }
+.quick-chat-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.quick-chat-heading h2 { font-size: 14px; }
+.quick-chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.chat-compact .chat-thread-header { padding: 10px 18px; }
+.chat-compact .chat-thread-header h2 { font-size: 12px; }
+.chat-compact .chat-messages { padding: 14px 18px; }
+.chat-compact .chat-message { padding: 10px 14px; margin-bottom: 12px; }
+.chat-compact .chat-welcome { margin: 12px auto; }
+.chat-compact .chat-welcome h3 { margin: 10px 0; font-size: 15px; }
+.chat-compact .chat-welcome p { margin-bottom: 12px; }
+.chat-compact .chat-start-hint { margin-top: 24px; }
+.chat-compact .chat-composer { padding: 10px 18px; }
+.chat-compact .chat-composer textarea { min-height: 56px; height: 62px; }
