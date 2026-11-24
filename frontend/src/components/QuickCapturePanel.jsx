@@ -1,0 +1,20 @@
+import { useState } from 'react'
+import ChatPage from './ChatPage'
+import QuickCapture from './QuickCapture'
+import Icon from './Icon'
+
+export default function QuickCapturePanel({ active, onCreate, disabled, onDataChanged }) {
+  const [manual, setManual] = useState(false)
+  const [open, setOpen] = useState(true)
+  return <section className="quick-capture-panel" hidden={!active} aria-label="Quick Capture">
+    <header className="quick-capture-panel-header"><h2>Quick Capture</h2>
+      <div><label className="checkbox-label"><input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />Manual</label>
+        <button className="icon-button" type="button" aria-expanded={open} aria-controls="quick-capture-content" aria-label={open ? 'Collapse Quick Capture' : 'Expand Quick Capture'} onClick={() => setOpen((value) => !value)}><Icon name={open ? 'close' : 'plus'} size={15} /></button>
+      </div>
+    </header>
+    <div id="quick-capture-content" hidden={!open}>
+      <div hidden={manual}><ChatPage active={active && open && !manual} compact onDataChanged={onDataChanged} /></div>
+      <div hidden={!manual}><QuickCapture embedded onCreate={onCreate} disabled={disabled} /></div>
+    </div>
+  </section>
+}

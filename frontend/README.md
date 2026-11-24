@@ -28,8 +28,9 @@ API server; a preview/deployment must also have an API connection configured.
 
 - Overview shows In Focus, On the Horizon, and Thought Inbox beside a local day
   timeline, with expandable previews for laptop screens.
-- Quick Capture saves exact original text and an editable Inbox note. Add as task
-  opens manual task options. Enter adds a line; Ctrl/Cmd+Enter submits.
+- Quick Capture defaults to a compact AI conversation. A small Manual toggle shows
+  the existing direct-to-Inbox form instead. AI capture uses Enter to send and
+  Shift+Enter for a newline; Manual uses Enter for a newline and Ctrl/Cmd+Enter to save.
 - Tasks offers All active, In Focus, On the Horizon, and Cleared filters. Inbox and
   Archive have dedicated views. Hash navigation supports browser back/forward.
 - Newly completed tasks remain struck through until navigation, filter change, or
@@ -50,6 +51,33 @@ API server; a preview/deployment must also have an API connection configured.
 Reminder forms accept a date or date/time and use the browser timezone. Legacy
 flexible reminders remain visible as unresolved. Resolving them retains original
 wording; restoring them requires a valid schedule/timezone.
+
+## Quick Capture conversations
+
+AI Quick Capture has its own selection, independent of the full Chat selection and
+URL hash. A temporary conversation is created only on first send. Follow-up input
+continues that conversation, including multiple items, clarification and confirmation.
+Task creation does not reset it. Switching modes, collapsing the panel or navigating
+away retains the session; reopening restores saved messages, drafts and pending work.
+Both Chat surfaces use the same composer, transport, response blocks and agent tools.
+
+Temporary conversations do not appear in full Chat history. Continue in AI Chat
+promotes the same conversation and opens its exact ID, retaining messages, controls,
+draft/outbox and action history. Promotion failure keeps the capture for retry;
+successful promotion clears the Quick Capture reference so its next send starts
+fresh. Existing full Chat selection changes only for this explicit handoff.
+
+New capture resets the active selection without deleting the prior conversation
+or saved items. It is blocked during an in-flight/unconfirmed submission; unanswered
+clarifications/confirmations and unsent drafts require confirmation before switching.
+The backend currently retains older unpromoted captures without automatic expiry;
+they are not offered in normal permanent history. Promote captures you want to keep
+working with there before starting another. Local session references/drafts depend
+on browser storage, with in-tab fallback when storage is blocked.
+
+Full Chat and AI Quick Capture use Enter to send and Shift+Enter for a newline.
+Manual capture uses multiline Enter and Ctrl/Cmd+Enter to save, bypasses the AI model
+and retains its Inbox note / Add as task workflow.
 
 ## Google Calendar
 
@@ -132,7 +160,7 @@ resolved controls stop being active. No OpenAI API key is stored in the browser.
 
 ## Current limits
 
-Quick Capture is manual. AI Calendar tools, notification delivery, routines,
+AI Calendar tools, notification delivery, routines,
 settings and Undo are unavailable. The Overview day timeline uses local task
 deadlines; the Calendar page displays Google events separately. Calendar retains
 the backend's loopback-only local profile model, not authenticated multi-user access.

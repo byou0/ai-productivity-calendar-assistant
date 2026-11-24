@@ -14,6 +14,7 @@ class ChatModel(BaseModel):
 
 class ConversationCreate(ChatModel):
     client_conversation_id: UUID
+    is_temporary: bool = False
 
 
 class MessageCreate(ChatModel):
@@ -113,6 +114,7 @@ class ChatMessage(ChatModel):
 
 class ConversationSummary(ChatModel):
     id: UUID
+    is_temporary: bool = False
     title: str
     created_at: datetime
     updated_at: datetime

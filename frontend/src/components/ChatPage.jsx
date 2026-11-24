@@ -1,39 +1,45 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { chatIdFromHash, readChatState, submissionWasAccepted, writeChatState } from '../utils/chat'
+import { beginQuickCapture, chatIdFromHash, creationKey, draftKey, ensureQuickCapture, hasPendingInteraction, initialConversation, promoteQuickCapture, readChatState,
+  selectionKey, shouldSubmitChatKey, submissionWasAccepted, writeChatState } from '../utils/chat'
 import Icon from './Icon'
 import ResponseBlocks from './ResponseBlocks'
 import './ChatPage.css'
 
 export default function ChatPage({ active, compact = false, onDataChanged }) {
-  const [selected, setSelected] = useState(() => chatIdFromHash() || readChatState('selected'))
+  const selectedKey = selectionKey(compact)
+  const creatingKey = creationKey(compact)
+  const [selected, setSelected] = useState(() => initialConversation(compact))
   const selectedRef = useRef(selected)
   const [conversations, setConversations] = useState([])
   const [detail, setDetail] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(Boolean(selected))
   const [historyError, setHistoryError] = useState('')
   const [error, setError] = useState('')
-  const [draft, setDraft] = useState(() => readChatState(`draft.${selected}`, ''))
+  const [draft, setDraft] = useState(() => readChatState(draftKey(selected, compact), ''))
   const [outbox, setOutbox] = useState(() => readChatState(`outbox.${selected}`))
   const [workingId, setWorkingId] = useState(null)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [promoting, setPromoting] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const inFlight = useRef(false)
   const creatingRef = useRef(false)
   const deletingRef = useRef(false)
+  const promotingRef = useRef(false)
   const messageEnd = useRef(null)
 
-  function selectConversation(id, navigate = true) {
+  const selectConversation = useCallback((id, navigate = true) => {
     selectedRef.current = id
     setSelected(id); setDetail(null); setLoading(Boolean(id)); setError('')
-    setDraft(readChatState(`draft.${id}`, ''))
+    setDraft(readChatState(draftKey(id, compact), ''))
     setOutbox(readChatState(`outbox.${id}`))
-    writeChatState('selected', id)
-    if (navigate) window.location.hash = id ? `chat/${id}` : 'chat'
-  }
+    writeChatState(selectedKey, id)
+    if (navigate && !compact) window.location.hash = id ? `chat/${id}` : 'chat'
+  }, [compact, selectedKey, setDraft, setOutbox, setSelected, setDetail, setLoading, setError])
 
   useEffect(() => {
+    if (compact) return
     function routeChanged() {
       if (window.location.hash.split('/')[0] !== '#chat') return
       const id = chatIdFromHash() || readChatState('selected')
@@ -41,25 +47,25 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
     }
     window.addEventListener('hashchange', routeChanged)
     return () => window.removeEventListener('hashchange', routeChanged)
-  }, [])
+  }, [compact, selectConversation])
 
   useEffect(() => {
-    if (!active || !selected) return
+    if (compact || !active || !selected) return
     writeChatState('selected', selected)
     if (window.location.hash === '#chat') window.history.replaceState(null, '', `#chat/${selected}`)
-  }, [active, selected])
+  }, [active, selected, compact])
 
   useEffect(() => {
-    if (!active) return
+    if (!active || compact) return
     const controller = new AbortController()
     api.conversations(controller.signal).then((rows) => { setConversations(rows); setHistoryError('') }).catch((error) => {
       if (error.name !== 'AbortError') setHistoryError(error.message)
     })
     return () => controller.abort()
-  }, [active, refresh, workingId])
+  }, [active, refresh, workingId, compact])
 
   useEffect(() => {
-    if (!active || !selected) return
+    if (!active || !selected || creating) return
     const controller = new AbortController()
     let timer
     async function restore() {
@@ -84,24 +90,48 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
     }
     restore()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [active, selected, refresh, workingId])
+  }, [active, selected, refresh, workingId, creating])
 
+  const messageCount = detail?.messages.length
+  const lastMessageStatus = detail?.messages.at(-1)?.status
   useEffect(() => {
     if (active) messageEnd.current?.scrollIntoView({ block: 'nearest' })
-  }, [active, detail?.messages.length, detail?.messages.at(-1)?.status, outbox])
+  }, [active, messageCount, lastMessageStatus, outbox])
 
   async function newConversation() {
-    if (creatingRef.current || deletingRef.current) return
+    if (creatingRef.current || deletingRef.current || promotingRef.current) return
+    if (compact) {
+      if (loading || inFlight.current || outbox || detail?.messages.at(-1)?.status === 'processing') return
+      if ((selected && detail?.id !== selected || hasPendingInteraction(detail?.messages) || draft.trim() || detail?.messages.at(-1)?.status === 'failed')
+          && !window.confirm('This capture has unfinished work. Start a new capture? The previous conversation and saved items will be kept.')) return
+      selectConversation(null, false)
+      writeChatState(creatingKey, null)
+      setError('')
+      return
+    }
     creatingRef.current = true; setCreating(true); setError('')
-    const id = readChatState('creating') || crypto.randomUUID()
-    writeChatState('creating', id)
+    const id = readChatState(creatingKey) || crypto.randomUUID()
+    writeChatState(creatingKey, id)
     try {
       const saved = await api.createConversation(id)
-      writeChatState('creating', null)
+      writeChatState(creatingKey, null)
       selectConversation(saved.id, !compact)
       setRefresh((value) => value + 1)
     } catch (error) { setError(error.message) }
     finally { creatingRef.current = false; setCreating(false) }
+  }
+
+  async function continueInChat() {
+    const id = selectedRef.current
+    if (!id || creatingRef.current || promotingRef.current || deletingRef.current) return
+    promotingRef.current = true; setPromoting(true); setError('')
+    try {
+      await promoteQuickCapture(api, id)
+      // Keep per-ID draft/outbox state for the full Chat instance to restore.
+      if (selectedRef.current === id) selectConversation(null, false)
+      window.location.hash = `chat/${id}`
+    } catch (failure) { setError(`${failure.message} This capture is kept; try Continue in AI Chat again.`) }
+    finally { promotingRef.current = false; setPromoting(false) }
   }
 
   async function deleteConversation() {
@@ -113,7 +143,7 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
       await api.deleteConversation(id)
       writeChatState(`draft.${id}`, null)
       writeChatState(`outbox.${id}`, null)
-      if (readChatState('selected') === id) writeChatState('selected', null)
+      if (readChatState(selectedKey) === id) writeChatState(selectedKey, null)
       setConversations((rows) => rows.filter((row) => row.id !== id))
       if (selectedRef.current === id) selectConversation(null, !compact)
       setRefresh((value) => value + 1)
@@ -123,13 +153,18 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
     } finally { deletingRef.current = false; setDeleting(false) }
   }
 
-  async function transmit(pending) {
-    if (inFlight.current || deletingRef.current || !selected) return
+  async function transmit(pending, conversationId = selectedRef.current) {
+    if (inFlight.current || deletingRef.current || !conversationId) return
     inFlight.current = true
-    const id = selected
+    const id = conversationId
     setWorkingId(id); setError(''); setOutbox(pending)
     writeChatState(`outbox.${id}`, pending)
     try {
+      if (compact && readChatState(creatingKey) === id) {
+        creatingRef.current = true; setCreating(true)
+        await ensureQuickCapture(api, id)
+        creatingRef.current = false; setCreating(false)
+      }
       if (pending.kind === 'message') await api.sendMessage(id, pending.body)
       else await api.retryTurn(id, pending.turnId, pending.retryId)
       writeChatState(`outbox.${id}`, null)
@@ -141,6 +176,7 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
     } catch (error) {
       if (selectedRef.current === id) setError(`${error.message} Your message remains available; check the conversation before resubmitting.`)
     } finally {
+      if (compact) { creatingRef.current = false; setCreating(false) }
       inFlight.current = false; setWorkingId(null); setRefresh((value) => value + 1)
       onDataChanged?.()
     }
@@ -148,37 +184,43 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
 
   function submit(event) {
     event.preventDefault()
-    if (!draft.trim() || !selected || detail?.id !== selected || loading || inFlight.current || outbox || detail.messages.at(-1)?.status === 'processing' || detail.messages.at(-1)?.status === 'failed') return
-    transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: draft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: 'chat' } })
+    if (!draft.trim() || (!selected && !compact) || (selected && detail?.id !== selected) || loading || inFlight.current || creatingRef.current || promotingRef.current || outbox || detail?.messages.at(-1)?.status === 'processing' || detail?.messages.at(-1)?.status === 'failed') return
+    let id = selectedRef.current
+    if (!id) {
+      id = beginQuickCapture(draft)
+      selectConversation(id, false)
+    }
+    transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: draft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat' } }, id)
   }
 
   function respondToControl(interaction, control) {
     if (loading || inFlight.current || outbox) return
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: control.label,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: 'chat',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat',
       interaction_id: interaction.interaction_id, control_id: control.id } })
   }
 
   const messages = detail?.id === selected ? detail.messages : []
   const latest = messages.at(-1)
   const unresolved = latest && latest.status !== 'succeeded'
-  const busy = workingId !== null || deleting
+  const busy = workingId !== null || deleting || promoting
   const ghost = outbox?.kind === 'message' && !submissionWasAccepted(outbox, messages)
+  const canCompose = selected ? detail?.id === selected : compact
+  const composerId = compact ? 'quick-capture-message' : 'chat-message'
 
   if (!active) return null
-  return <section className={compact ? "chat-layout chat-compact" : "chat-layout"} aria-label={compact ? "Quick Capture chat" : "AI Chat"}>
+  return <section className={compact ? `chat-layout chat-compact${selected ? ' has-conversation' : ''}` : "chat-layout"} aria-label={compact ? "Quick Capture chat" : "AI Chat"}>
     {!compact && <aside className="chat-history"><div className="chat-history-heading"><h2>Conversations</h2><button className="icon-button" onClick={newConversation} disabled={creating} aria-label="New conversation"><Icon name="plus" /></button></div><button className="button secondary new-chat" onClick={newConversation} disabled={creating}>{creating ? 'Creating…' : 'New conversation'}</button>{historyError && <p className="inline-error" role="alert">{historyError}<button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Reload history</button></p>}<nav aria-label="Saved conversations">{conversations.map((conversation) => <button key={conversation.id} className={`conversation-link ${selected === conversation.id ? 'selected' : ''}`} aria-current={selected === conversation.id ? 'page' : undefined} onClick={() => selectConversation(conversation.id)}><span>{conversation.title}</span><small>{new Date(conversation.updated_at).toLocaleDateString()}</small></button>)}</nav>{!conversations.length && !historyError && <p className="field-hint">Your conversations will be saved here.</p>}</aside>}
     <div className="chat-thread">
-      {compact && <div className="quick-chat-heading">
-        <h2>Quick Capture chat</h2>
+      {compact && selected && <div className="quick-chat-heading">
         <div className="quick-chat-actions">
-          <button type="button" className="text-button" onClick={newConversation} disabled={creating || busy}>{creating ? 'Creating…' : 'New chat'}</button>
-          <button type="button" className="button secondary" disabled={!selected || creating || deleting} onClick={() => { window.location.hash = `chat/${selected}` }}>Open in AI Chat<Icon name="arrow" size={14} /></button>
+          <button type="button" className="text-button" onClick={newConversation} disabled={loading || creating || busy || Boolean(outbox) || promoting || latest?.status === 'processing'}>New capture</button>
+          <button type="button" className="text-button" disabled={!selected || creating || deleting || promoting || loading || detail?.id !== selected} onClick={continueInChat}>{promoting ? 'Opening…' : 'Continue in AI Chat'}<Icon name="arrow" size={14} /></button>
         </div>
       </div>}
-      <header className="chat-thread-header"><div><h2>{detail?.id === selected ? detail.title : 'AI Chat'}</h2>{!compact && <p>Ask about saved tasks, notes, deadlines, and reminders. Organize tasks and reminders here. Calendar access is not available yet.</p>}</div>{selected ? <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : <Icon name="chat" size={21} />}</header>
+      {!compact && <header className="chat-thread-header"><div><h2>{detail?.id === selected ? detail.title : 'AI Chat'}</h2><p>Ask about saved tasks, notes, deadlines, and reminders. Organize tasks and reminders here. AI Calendar actions are not available yet.</p></div>{selected ? <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : <Icon name="chat" size={21} />}</header>}
       <div className="chat-messages" aria-label="Conversation messages" aria-busy={loading && Boolean(selected)}>
-        {!selected && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p><button className="button primary" onClick={newConversation} disabled={creating}>Start a conversation</button></div>}
+        {!selected && !compact && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p><button className="button primary" onClick={newConversation} disabled={creating}>Start a conversation</button></div>}
         {selected && loading && !detail && <p className="field-hint" role="status">Restoring conversation…</p>}
         {selected && !loading && !messages.length && !error && <p className="chat-start-hint">What’s on your mind?</p>}
         {messages.map((message) => <article key={message.id} className={`chat-message chat-${message.role}`}><div className="chat-message-label">{message.role === 'user' ? 'You' : 'Agent'}<time dateTime={message.created_at}>{new Date(message.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></div>{message.role === 'user' ? <p className="chat-text">{message.text}</p> : message.envelope ? <ResponseBlocks envelope={message.envelope} busy={busy} onControl={unresolved || outbox || loading ? undefined : respondToControl} onRetry={message.status === 'failed' && latest?.turn_id === message.turn_id ? () => transmit({ kind: 'retry', turnId: message.turn_id, baseAttempt: message.attempt, retryId: crypto.randomUUID() }) : undefined} /> : <p className="chat-thinking" role="status">Thinking… Your message is saved.</p>}</article>)}
@@ -187,7 +229,17 @@ export default function ChatPage({ active, compact = false, onDataChanged }) {
       </div>
       {error && <div className="chat-connection-error" role="alert"><p>{error}</p><button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Check saved conversation</button></div>}
       {outbox && !busy && <div className="chat-outbox"><p>An unconfirmed submission is kept locally. Checking history never generates another reply.</p><button className="button secondary" onClick={() => transmit(outbox)}>Resubmit same request safely</button></div>}
-      <form className="chat-composer" onSubmit={submit}><label className="sr-only" htmlFor="chat-message">Message Dehaze</label><textarea id="chat-message" value={draft} rows={3} maxLength={8000} disabled={!selected || detail?.id !== selected || busy || unresolved || Boolean(outbox) || loading} onChange={(event) => { setDraft(event.target.value); writeChatState(`draft.${selected}`, event.target.value) }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat) event.currentTarget.form.requestSubmit() } }} placeholder="Write a message…" /><div className="chat-composer-footer"><span>{unresolved ? 'Finish or retry this reply, or start a new conversation.' : 'Enter to send · Shift+Enter for a new line'}</span><button className="button primary" disabled={!selected || detail?.id !== selected || !draft.trim() || busy || unresolved || Boolean(outbox) || loading}>{busy ? 'Waiting for reply…' : 'Send message'}<Icon name="arrow" size={15} /></button></div></form>
+      <form className="chat-composer" onSubmit={submit}>
+        <label className="sr-only" htmlFor={composerId}>{compact ? 'Quick Capture message' : 'Message Dehaze'}</label>
+        <textarea id={composerId} value={draft} rows={compact ? 2 : 3} maxLength={8000}
+          disabled={!canCompose || busy || promoting || unresolved || Boolean(outbox) || loading}
+          onChange={(event) => { setDraft(event.target.value); writeChatState(draftKey(selected, compact), event.target.value) }}
+          onKeyDown={(event) => { if (shouldSubmitChatKey(event)) { event.preventDefault(); event.currentTarget.form.requestSubmit() } }}
+          placeholder={compact ? 'Capture a thought, task, or reminder…' : 'Write a message…'} />
+        <div className="chat-composer-footer"><span>{unresolved ? 'Finish or retry this reply, or start a new conversation.' : 'Enter to send · Shift+Enter for a new line'}</span>
+          <button className="button primary" disabled={!canCompose || !draft.trim() || busy || promoting || unresolved || Boolean(outbox) || loading}>{busy ? 'Waiting for reply…' : compact && !selected ? 'Capture' : 'Send message'}<Icon name="arrow" size={15} /></button>
+        </div>
+      </form>
     </div>
   </section>
 }

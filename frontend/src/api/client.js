@@ -36,7 +36,8 @@ export const calendarApi = createCalendarApi(request)
 
 export const api = {
   conversations: (signal) => request('/chat/conversations', { signal }),
-  createConversation: (id) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id } }),
+  createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
+  promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),
   conversation: (id, signal) => request(`/chat/conversations/${id}`, { signal }),
   deleteConversation: (id) => request(`/chat/conversations/${id}`, { method: 'DELETE' }),
   sendMessage: (id, body) => request(`/chat/conversations/${id}/messages`, { method: 'POST', body }),

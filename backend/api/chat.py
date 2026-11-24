@@ -23,7 +23,7 @@ def checked(call, *args):
 
 @router.post("/conversations", response_model=ConversationSummary)
 def create_conversation(body: ConversationCreate):
-    return repository.create_conversation(str(body.client_conversation_id))
+    return repository.create_conversation(str(body.client_conversation_id), body.is_temporary)
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])
@@ -40,6 +40,11 @@ def get_conversation(conversation_id: UUID):
 def delete_conversation(conversation_id: UUID):
     checked(repository.delete_conversation, str(conversation_id))
     return Response(status_code=204)
+
+
+@router.post('/conversations/{conversation_id}/promote', response_model=ConversationSummary)
+def promote_conversation(conversation_id: UUID):
+    return checked(repository.promote_conversation, str(conversation_id))
 
 
 @router.post("/conversations/{conversation_id}/messages", response_model=TurnResponse)

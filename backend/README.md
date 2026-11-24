@@ -52,6 +52,7 @@ records are sent to OpenAI with `store=False`.
 | PATCH / DELETE | `/reminders/{id}` | Update / delete a reminder |
 | POST / GET | `/chat/conversations` | Create / list conversations |
 | GET / DELETE | `/chat/conversations/{id}` | Restore / delete a conversation |
+| POST | `/chat/conversations/{id}/promote` | Idempotently make a temporary conversation permanent |
 | POST | `/chat/conversations/{id}/messages` | Submit a message |
 | POST | `/chat/conversations/{id}/turns/{turn_id}/retry` | Explicitly retry the latest failed reply |
 
@@ -153,6 +154,20 @@ Independent successes remain visible if another action fails. Semantic interpret
 is model-driven; schema, revision, deletion and count safeguards are backend-enforced.
 
 ### Submission and recovery
+
+Conversation creation accepts optional `is_temporary` (default false). Existing
+conversations migrate to permanent. Quick Capture sends true only when submitting
+its first message; rendering the compact composer does not create a conversation.
+`GET /chat/conversations` lists permanent conversations only. Temporary conversations
+remain readable by ID and use the same messages, tools, action journals, interaction
+controls, revision checks and submission/retry keys as full Chat.
+
+Promotion changes the existing row in place, preserving ID, messages, pending
+clarifications/confirmations and action history. It is safe to repeat or perform
+during a processing turn. Repeating conversation creation never downgrades a
+promoted conversation or implicitly promotes an existing temporary one. No expiry
+scheduler or separate temporary-message table is used. Starting a new capture
+does not delete its previous conversation or any saved application records.
 
 Creating a conversation requires `client_conversation_id`. A message requires
 `client_message_id` and `text`, with optional IANA `timezone` and `source`. Responses

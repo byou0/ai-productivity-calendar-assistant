@@ -3,7 +3,7 @@ import { api } from './api/client'
 import Sidebar from './components/Sidebar'
 import ChatPage from './components/ChatPage'
 import CalendarPage from './components/CalendarPage'
-import QuickCapture from './components/QuickCapture'
+import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
 import ItemEditor from './components/ItemEditor'
 import OverviewCalendar from './components/OverviewCalendar'
@@ -28,7 +28,6 @@ function currentPage() {
 
 export default function App() {
   const [page, setPage] = useState(currentPage)
-  const [quickChatOpen, setQuickChatOpen] = useState(false)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [ready, setReady] = useState(false)
@@ -174,16 +173,10 @@ export default function App() {
         <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1>{pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}</div>
         <div hidden={page === 'chat' || page === 'calendar'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
-        <div hidden={page === 'calendar' || page === 'archive'}><QuickCapture onCreate={create} disabled={!ready || loading} /></div>
-        {['overview', 'tasks', 'inbox'].includes(page) && <div className="quick-chat-toggle">
-          <button type="button" className="button secondary" aria-expanded={quickChatOpen} aria-controls="quick-capture-chat" onClick={() => setQuickChatOpen((open) => !open)}>
-            <Icon name="chat" size={16} />{quickChatOpen ? 'Hide Quick Capture chat' : 'Chat with AI'}
-          </button>
-        </div>}
         </div>
-        <div id="quick-capture-chat" hidden={page !== 'chat' && (!quickChatOpen || !['overview', 'tasks', 'inbox'].includes(page))}>
-          <ChatPage active={page === 'chat' || (quickChatOpen && ['overview', 'tasks', 'inbox'].includes(page))} compact={page !== 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
-        </div>
+        <QuickCapturePanel active={['overview', 'tasks', 'inbox'].includes(page)} onCreate={create}
+          disabled={!ready || loading} onDataChanged={() => setRetry((value) => value + 1)} />
+        <ChatPage active={page === 'chat'} onDataChanged={() => setRetry((value) => value + 1)} />
         <div hidden={page === 'chat' || page === 'calendar'}>
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span><button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {loading ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>

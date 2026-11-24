@@ -117,6 +117,10 @@ def initialize_database() -> None:
                 updated_at TEXT NOT NULL
             )
         """)
+        conversation_columns = {row['name'] for row in conn.execute('PRAGMA table_info(conversations)')}
+        if 'is_temporary' not in conversation_columns:
+            conn.execute('ALTER TABLE conversations ADD COLUMN is_temporary INTEGER NOT NULL DEFAULT 0 CHECK (is_temporary IN (0,1))')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_conversations_history ON conversations(is_temporary,updated_at)')
         conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_turns (
                 id TEXT PRIMARY KEY,

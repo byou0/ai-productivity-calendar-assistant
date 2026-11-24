@@ -54,12 +54,12 @@ def require_conversation(connection, conversation_id):
     return dict(row)
 
 
-def create_conversation(conversation_id):
+def create_conversation(conversation_id, is_temporary=False):
     with closing(get_connection()) as connection, connection:
         timestamp = now()
         connection.execute(
-            "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (conversation_id, "New conversation", timestamp, timestamp),
+            "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at, is_temporary) VALUES (?, ?, ?, ?, ?)",
+            (conversation_id, "New conversation", timestamp, timestamp, int(is_temporary)),
         )
         return require_conversation(connection, conversation_id)
 
@@ -67,8 +67,17 @@ def create_conversation(conversation_id):
 def list_conversations():
     with closing(get_connection()) as connection:
         return [dict(row) for row in connection.execute(
-            "SELECT * FROM conversations ORDER BY updated_at DESC, id DESC"
+            "SELECT * FROM conversations WHERE is_temporary=0 ORDER BY updated_at DESC, id DESC"
         )]
+
+
+def promote_conversation(conversation_id):
+    """Promote in place, including during processing; messages/actions are never replayed."""
+    with closing(get_connection()) as connection, connection:
+        connection.execute('BEGIN IMMEDIATE')
+        require_conversation(connection, conversation_id)
+        connection.execute('UPDATE conversations SET is_temporary=0 WHERE id=?', (conversation_id,))
+        return require_conversation(connection, conversation_id)
 
 
 def delete_conversation(conversation_id):

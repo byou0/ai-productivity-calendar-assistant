@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Icon from './Icon'
 
-export default function QuickCapture({ onCreate, disabled }) {
+export default function QuickCapture({ onCreate, disabled, embedded = false }) {
   const [text, setText] = useState('')
   const [taskMode, setTaskMode] = useState(false)
   const [section, setSection] = useState('inbox')
@@ -23,7 +23,8 @@ export default function QuickCapture({ onCreate, disabled }) {
   }
 
   return <form className="capture-box" onSubmit={submit}>
-    <div className="capture-heading"><span className="capture-icon"><Icon name="plus" size={19} /></span><label htmlFor="quick-capture">Quick Capture</label><span className="muted">Capture now. Organize later.</span></div>
+    {!embedded && <div className="capture-heading"><span className="capture-icon"><Icon name="plus" size={19} /></span><label htmlFor="quick-capture">Quick Capture</label><span className="muted">Capture now. Organize later.</span></div>}
+    {embedded && <label className="sr-only" htmlFor="quick-capture">Manual capture text</label>}
     <fieldset disabled={busy || disabled} className="plain-fieldset">
       <textarea id="quick-capture" rows={2} value={text} onChange={(event) => { setText(event.target.value); setMessage('') }} onKeyDown={(event) => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !event.repeat && !event.nativeEvent.isComposing) {
