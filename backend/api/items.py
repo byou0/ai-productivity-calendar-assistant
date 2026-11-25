@@ -1,49 +1,53 @@
 """HTTP endpoints for item creation and retrieval."""
 
-from fastapi import APIRouter, HTTPException, Response
-from pydantic import ValidationError
+from fastapi import APIRouter, Depends, HTTPException, Response
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from backend.organization import project
 
 from backend.repositories import items as item_repository
 from backend.schemas import ItemCreate, ItemRead, ItemUpdate, ItemSection, ItemType
+from backend.api.mutations import manual
 
 
 router = APIRouter(prefix="/items", tags=["items"])
 
 
+def item_timezone(timezone: str | None = None):
+    if timezone is not None:
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(422, 'Use a valid IANA timezone.') from None
+    return timezone
+
+
 @router.post("", response_model=ItemRead, status_code=201)
-def create_item_endpoint(item: ItemCreate):
-    return item_repository.create_item(item)
+def create_item_endpoint(item: ItemCreate, timezone=Depends(item_timezone)):
+    return project(manual('create_item', item.model_dump(exclude_unset=True, mode='json'), timezone_name=timezone), timezone)
 
 
 @router.get("", response_model=list[ItemRead])
 def list_items_endpoint(section: ItemSection | None = None, type: ItemType | None = None,
-                        archived: bool = False):
-    return item_repository.list_items(section=section, item_type=type, archived=archived)
+                        archived: bool = False, timezone=Depends(item_timezone)):
+    return item_repository.list_items(section=section, item_type=type, archived=archived, timezone_name=timezone)
 
 
 @router.get("/{item_id}", response_model=ItemRead)
-def get_item_endpoint(item_id: int):
-    item = item_repository.get_item(item_id)
+def get_item_endpoint(item_id: int, timezone=Depends(item_timezone)):
+    item = item_repository.get_item(item_id, timezone)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
     return item
 
 
 @router.patch("/{item_id}", response_model=ItemRead)
-def update_item_endpoint(item_id: int, update: ItemUpdate):
-    try:
-        item = item_repository.update_item(item_id, update)
-    except ValidationError as error:
-        raise HTTPException(status_code=422, detail=error.errors(include_context=False)) from error
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
-    return item
+def update_item_endpoint(item_id: int, update: ItemUpdate, timezone=Depends(item_timezone)):
+    return project(manual('update_item', update.model_dump(exclude_unset=True, mode='json'), item_id, timezone), timezone)
 
 
 @router.delete("/{item_id}", status_code=204)
-def delete_item_endpoint(item_id: int):
-    if not item_repository.delete_item(item_id):
-        raise HTTPException(status_code=404, detail="Item not found")
+def delete_item_endpoint(item_id: int, expected_revision: str | None = None):
+    manual('delete_item', {'expected_revision': expected_revision}, item_id)
     return Response(status_code=204)
 
 

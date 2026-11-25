@@ -10,16 +10,27 @@
   -moz-osx-font-smoothing: grayscale;
   color-scheme: light;
   --green: #3d6756;
-  --muted: #7b857f;
-  --line: #e6e9e2;
+  --muted: #586653;
+  --line: #e0e6da;
+  --ink: #334636;
+  --secondary-ink: #586653;
+  --surface: #fffefa;
+  --accent: #526f48;
+  --warning: #8b4938;
+  --warning-surface: #fff1e9;
+  --interaction-hover: #edf2e5;
+  --interaction-selected: #e4edde;
+  --accent-pressed: #405b38;
+  --focus-ring: #648b76;
+  --interaction-duration: 160ms;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 1024px; }
+body { margin: 0; min-width: 320px; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid #648b76; outline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 input, textarea, select { color: inherit; }
 textarea { resize: vertical; }
 button svg { flex-shrink: 0; }

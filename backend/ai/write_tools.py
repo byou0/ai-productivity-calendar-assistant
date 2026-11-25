@@ -1,0 +1,132 @@
+"""Typed write proposals; backend planning, confirmation and execution stay authoritative."""
+
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from backend.schemas import ItemCreate, ScheduledReminderCreate
+from backend.ai.context import compact_schema
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+class Assumption(StrictModel):
+    field: str = Field(min_length=1, max_length=60)
+    origin: Literal['explicit', 'inferred', 'default']
+    explanation: str = Field(min_length=1, max_length=400)
+    show_to_user: bool = Field(default=False, description='True only for a consequential assumption the user may need to correct or genuine uncertainty. False for routine relative-date conversion, ordinary title cleanup, or expected section classification. Keep any displayed explanation brief.')
+
+
+class Action(StrictModel):
+    action_key: str = Field(min_length=1, max_length=80, pattern=r'^[a-zA-Z0-9_-]+$')
+    scope: Literal['specific', 'broad', 'high_impact']
+    assumptions: list[Assumption] = Field(max_length=12)
+
+
+class CreateItem(Action):
+    item: ItemCreate
+    section_origin: Literal['explicit', 'inferred', 'default']
+
+
+ItemField = Literal['title', 'description', 'type', 'section', 'section_mode', 'completed', 'archived',
+                    'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text']
+ReminderField = Literal['remind_date', 'remind_at', 'remind_text', 'timezone', 'status']
+
+
+class ItemChange(StrictModel):
+    field: ItemField
+    value: str | bool | None
+
+
+class ReminderChange(StrictModel):
+    field: ReminderField
+    value: str | None
+
+
+class ItemTarget(Action):
+    item_id: int = Field(gt=0, strict=True)
+    expected_revision: str = Field(min_length=1, max_length=80)
+
+
+class UpdateItem(ItemTarget):
+    changes: list[ItemChange] = Field(min_length=1, max_length=14)
+    section_origin: Literal['explicit', 'inferred', 'default']
+    classification_reason: Literal['deadline', 'urgency', 'explicit', 'none'] = 'none'
+
+
+class ReminderTarget(Action):
+    reminder_id: int = Field(gt=0, strict=True)
+    expected_revision: str = Field(min_length=1, max_length=80)
+
+
+class UpdateReminder(ReminderTarget):
+    changes: list[ReminderChange] = Field(min_length=1, max_length=6)
+
+
+class CreateReminder(Action):
+    item_id: int | None = Field(gt=0, strict=True)
+    item_action_key: str | None
+    reminder: ScheduledReminderCreate
+
+    @model_validator(mode='after')
+    def parent(self):
+        if (self.item_id is None) == (self.item_action_key is None):
+            raise ValueError('Supply an existing item_id OR the action_key of a new item')
+        return self
+
+
+class Clarification(StrictModel):
+    question: str = Field(min_length=1, max_length=600)
+    known_intent: str = Field(min_length=1, max_length=2000)
+    missing_fields: list[str] = Field(min_length=1, max_length=12)
+    candidate_item_ids: list[int] = Field(max_length=25)
+    candidate_reminder_ids: list[int] = Field(max_length=25)
+    suggestions: list[str] = Field(max_length=5)
+
+
+class Resolve(StrictModel):
+    interaction_id: str
+    decision: Literal['confirm', 'cancel', 'answer']
+    selected_item_id: int | None
+    selected_reminder_id: int | None
+
+
+MODELS = {'create_item': CreateItem, 'update_item': UpdateItem, 'delete_item': ItemTarget,
+          'create_reminder': CreateReminder, 'update_reminder': UpdateReminder,
+          'delete_reminder': ReminderTarget, 'request_clarification': Clarification,
+          'resolve_interaction': Resolve}
+DESCRIPTIONS = {
+    'create_item': 'Propose creating a task/note. Choose a contextual base section: unresolved ideas inbox; urgent work in_focus; later plans on_horizon; only completed tasks cleared. Backend automatically places organized dated tasks using its upcoming window. Set section_origin=explicit only for an intentional user placement, not your recommendation; recommendations use inferred/default and remain automatic. Do not invent urgency or deadlines. Include consequential assumptions/provenance. action_key is stable within this request. Proposals are NOT yet persisted items: backend executes the whole plan after planning finishes.',
+    'update_item': 'Propose editing a previously retrieved item using its actual revision. A fresh unambiguous find_items result already supplies the ID and revision; do not repeat it with get_item. Typed field assignments preserve omitted fields; null clears nullable fields. Clear conflicting schedule precision fields explicitly. Include a newly inferred base section only when deadline/urgency changes; section_mode=manual is protected. Change section_mode only on explicit user request: automatic releases the placement override; manual keeps it. Such requests use section_origin=explicit. Lifecycle uses completed/archived booleans. No mutation occurs until backend finalizes the whole plan.',
+    'delete_item': 'Propose deletion of a retrieved item and its attached reminders. Backend ALWAYS requires fixed-target confirmation. Never say deleted on a planned/pending result.',
+    'create_reminder': 'Propose an attached date-only sticky or exact timed reminder. Search/reuse a confident existing parent; if none exists, create an identifiable task/note and link it via item_action_key without asking permission. Multiple plausible parents require clarification. Check existing reminders on reused items to avoid repeating the same pending schedule. A SPECIFIC DAY WITHOUT A TIME is sufficient: immediately propose remind_date and remind_at=null, never ask for an optional time. Exactly one schedule, timezone and original wording. No flexible/text-only schedules. For a newly planned item use item_action_key, otherwise known item_id. Backend resolves IDs after item creation.',
+    'update_reminder': 'Propose reminder schedule edits or status pending/dismissed using a retrieved reminder revision. Date/time are mutually exclusive: clear the other with null. Setting a schedule resolves legacy flexible fields. No notification delivery.',
+    'delete_reminder': 'Propose deleting a retrieved reminder. Backend ALWAYS requires confirmation.',
+    'request_clarification': 'Persist a targeted unresolved question, known intent, missing fields, retrieved candidate IDs and optional proposed answer labels. Use for consequential ambiguous targets or insufficient reminder schedules. Do not create duplicate items merely to hold an unresolved reminder on an existing item.',
+    'resolve_interaction': 'Resolve a persisted interaction using the CURRENT user reply. Confirmation only succeeds with server-verified consent for one fixed preview or a trusted UI control. Cancellation does not mutate records. Clarification selections must match stored candidates; obtain current revisions before proposing writes.',
+}
+
+
+def definitions():
+    def strict(schema):
+        schema.pop('default', None)
+        if schema.get('type') == 'object':
+            schema['additionalProperties'] = False
+            schema['required'] = list(schema.get('properties', {}))
+        for value in list(schema.values()):
+            if isinstance(value, dict):
+                strict(value)
+            elif isinstance(value, list):
+                for entry in value:
+                    if isinstance(entry, dict):
+                        strict(entry)
+        return schema
+    return compact_schema([{'type': 'function', 'name': name, 'description': DESCRIPTIONS[name],
+             'strict': True, 'parameters': strict(model.model_json_schema())}
+            for name, model in MODELS.items()])
+
+
+def changes_dict(changes):
+    if len({change.field for change in changes}) != len(changes):
+        raise ValueError('Duplicate field assignments are not allowed')
+    return {change.field: change.value for change in changes}

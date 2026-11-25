@@ -236,6 +236,10 @@ tempCodeRunnerFile.py
 # Personal design notes and development history
 /dev-log/
 
+# Local offline verification tests
+/backend/tests/
+/frontend/tests/
+
 # Ruff stuff:
 .ruff_cache/
 

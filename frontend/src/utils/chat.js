@@ -1,0 +1,75 @@
+const prefix = 'dehaze.chat.'
+const memory = new Map()
+
+export const selectionKey = (compact) => compact ? 'quick_capture.selected' : 'selected'
+export const creationKey = (compact) => compact ? 'quick_capture.creating' : 'creating'
+export const draftKey = (id, compact) => `draft.${id || (compact ? 'quick_capture.new' : 'null')}`
+
+export function initialConversation(compact) {
+  return compact ? readChatState(selectionKey(true)) : chatIdFromHash() || readChatState(selectionKey(false))
+}
+
+export function hasPendingInteraction(messages = []) {
+  return messages.some((message) => message.envelope?.blocks?.some((block) => block.type === 'interaction' && block.status === 'pending'))
+}
+
+export function shouldSubmitChatKey(event) {
+  return event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.repeat
+    && !event.nativeEvent?.isComposing
+}
+
+export function beginQuickCapture(text, id = crypto.randomUUID()) {
+  writeChatState(`draft.${id}`, text)
+  writeChatState(draftKey(null, true), null)
+  writeChatState(creationKey(true), id)
+  writeChatState(selectionKey(true), id)
+  return id
+}
+
+export async function ensureQuickCapture(api, id) {
+  if (readChatState(creationKey(true)) !== id) return
+  await api.createConversation(id, true)
+  if (readChatState(creationKey(true)) === id) writeChatState(creationKey(true), null)
+}
+
+export function resetQuickCapture() {
+  writeChatState(selectionKey(true), null)
+  writeChatState(creationKey(true), null)
+}
+
+export async function promoteQuickCapture(api, id) {
+  const saved = await api.promoteConversation(id)
+  if (readChatState(selectionKey(true)) === id) resetQuickCapture()
+  writeChatState('selected', id)
+  return saved
+}
+
+export function readChatState(key, fallback = null) {
+  try { return JSON.parse(localStorage.getItem(prefix + key)) ?? memory.get(key) ?? fallback }
+  catch { return memory.get(key) ?? fallback }
+}
+
+export function writeChatState(key, value) {
+  if (value === null) memory.delete(key)
+  else memory.set(key, value)
+  try {
+    if (value === null) localStorage.removeItem(prefix + key)
+    else localStorage.setItem(prefix + key, JSON.stringify(value))
+  } catch { /* React still retains drafts in this tab if browser storage is unavailable. */ }
+}
+
+export function chatIdFromHash() {
+  const [page, id] = window.location.hash.slice(1).split('/')
+  return page === 'chat' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id || '') ? id : null
+}
+
+export function submissionWasAccepted(outbox, messages) {
+  if (!outbox) return false
+  if (outbox.kind === 'message') return messages.some((message) => message.client_message_id === outbox.body.client_message_id)
+  if (outbox.kind === 'edit') return messages.some((message) => message.client_message_id === outbox.body.request_id)
+  return messages.some((message) => message.turn_id === outbox.turnId && message.attempt > outbox.baseAttempt)
+}
+
+export function canAnswerInteraction(latest, outbox, loading) {
+  return Boolean(latest?.status === 'succeeded' && !outbox && !loading)
+}

@@ -5,15 +5,15 @@ export default function Sidebar({ page, onNavigate, items }) {
   const links = [
     { id: 'overview', label: 'Overview', icon: 'overview' },
     { id: 'inbox', label: 'Thought Inbox', icon: 'inbox', count: open.filter((item) => item.section === 'inbox').length },
-    { id: 'tasks', label: 'Tasks', icon: 'tasks', count: open.filter((item) => item.type === 'task').length },
+    { id: 'tasks', label: 'Tasks & notes', icon: 'tasks', count: open.length },
     { id: 'calendar', label: 'Calendar', icon: 'calendar' },
-    { id: 'chat', label: 'AI Chat', icon: 'chat', soon: true },
+    { id: 'chat', label: 'AI Chat', icon: 'chat' },
     { id: 'archive', label: 'Archive', icon: 'archive' },
   ]
   return <aside className="sidebar">
-    <a className="brand" href="#overview" onClick={() => onNavigate('overview')}>Dehaze</a>
+    <a className="brand" aria-label="Dehaze" href="#overview" onClick={() => onNavigate('overview')}>Dehaze</a>
     <div className="workspace-label">YOUR WORKSPACE</div>
-    <nav aria-label="Main navigation">{links.map((link) => <button key={link.id} className={`nav-link ${page === link.id ? 'active' : ''}`} onClick={() => onNavigate(link.id)} disabled={link.soon} aria-current={page === link.id ? 'page' : undefined}>
+    <nav id="workspace-navigation" aria-label="Main navigation">{links.map((link) => <button key={link.id} className={`nav-link ${page === link.id ? 'active' : ''}`} onClick={() => onNavigate(link.id)} disabled={link.soon} aria-label={link.label} title={link.label} aria-current={page === link.id ? 'page' : undefined}>
       <Icon name={link.icon} /><span>{link.label}</span>{link.soon ? <small>Soon</small> : link.count > 0 ? <span className="nav-count">{link.count}</span> : null}
     </button>)}</nav>
     <div className="sidebar-bottom">

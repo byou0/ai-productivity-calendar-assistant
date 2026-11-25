@@ -59,10 +59,16 @@ def initialize_database() -> None:
             "due_window_start": "TEXT",
             "due_window_end": "TEXT",
             "due_text": "TEXT",
+            "revision": "TEXT",
+            "section_origin": "TEXT NOT NULL DEFAULT 'explicit'",
+            "section_mode": "TEXT NOT NULL DEFAULT 'automatic' CHECK (section_mode IN ('automatic','manual'))",
         }
         for name, definition in additions.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE items ADD COLUMN {name} {definition}")
+        if 'section_mode' not in columns:
+            # Unknown/legacy origins were already migrated to explicit. Preserve intentional placement.
+            conn.execute("UPDATE items SET section_mode='manual' WHERE section_origin='explicit'")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS reminders (
                 id INTEGER PRIMARY KEY,
@@ -85,7 +91,131 @@ def initialize_database() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_reminders_item_id ON reminders(item_id)")
+        reminder_columns = {row['name'] for row in conn.execute('PRAGMA table_info(reminders)')}
+        for name, definition in {'revision': 'TEXT', 'timezone': 'TEXT',
+                                 'legacy_unresolved': 'INTEGER NOT NULL DEFAULT 1'}.items():
+            if name not in reminder_columns:
+                conn.execute(f'ALTER TABLE reminders ADD COLUMN {name} {definition}')
+        for table in ('items', 'reminders'):
+            conn.execute(f'UPDATE {table} SET revision=lower(hex(randomblob(16))) WHERE revision IS NULL')
+        # Legacy rows remain readable; resolved/new schedules also have a DB guard.
+        for event in ('INSERT', 'UPDATE'):
+            conn.execute(f'''CREATE TRIGGER IF NOT EXISTS strict_reminder_{event.lower()}
+                BEFORE {event} ON reminders WHEN NEW.legacy_unresolved=0 AND (
+                    (NEW.remind_date IS NOT NULL) + (NEW.remind_at IS NOT NULL) != 1
+                    OR NEW.remind_window_start IS NOT NULL OR NEW.remind_window_end IS NOT NULL
+                    OR NEW.timezone IS NULL OR length(trim(NEW.timezone))=0)
+                BEGIN SELECT RAISE(ABORT, 'Resolved reminders require a date or exact time and timezone'); END''')
+        conn.execute("""UPDATE reminders SET legacy_unresolved = 1 WHERE remind_window_start IS NOT NULL
+                        OR (remind_date IS NULL AND remind_at IS NULL) OR timezone IS NULL""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_items_capture_id ON items(capture_id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conversation_columns = {row['name'] for row in conn.execute('PRAGMA table_info(conversations)')}
+        if 'is_temporary' not in conversation_columns:
+            conn.execute('ALTER TABLE conversations ADD COLUMN is_temporary INTEGER NOT NULL DEFAULT 0 CHECK (is_temporary IN (0,1))')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_conversations_history ON conversations(is_temporary,updated_at)')
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_turns (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                client_message_id TEXT NOT NULL,
+                user_message_id TEXT NOT NULL,
+                assistant_message_id TEXT NOT NULL,
+                timezone TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('chat', 'quick_capture')),
+                status TEXT NOT NULL CHECK (status IN ('processing', 'succeeded', 'failed')),
+                attempt INTEGER NOT NULL DEFAULT 1,
+                lease_expires_at TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE (conversation_id, client_message_id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                text TEXT NOT NULL,
+                envelope TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE (turn_id, role)
+            )
+        """)
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_active_turn
+                        ON chat_turns(conversation_id) WHERE status = 'processing'""")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_retry_requests (
+                turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+                request_id TEXT NOT NULL,
+                PRIMARY KEY (turn_id, request_id)
+            )
+        """)
+        conn.execute("""CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation
+                        ON chat_messages(conversation_id, sequence)""")
+        turn_columns = {row['name'] for row in conn.execute('PRAGMA table_info(chat_turns)')}
+        for name, definition in {'selection_json': 'TEXT', 'source_capture_id': 'INTEGER REFERENCES captures(id)',
+                                 'plan_locked': 'INTEGER NOT NULL DEFAULT 0', 'superseded_by': 'TEXT'}.items():
+            if name not in turn_columns:
+                conn.execute(f'ALTER TABLE chat_turns ADD COLUMN {name} {definition}')
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_tool_executions (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+                attempt INTEGER NOT NULL,
+                call_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                arguments TEXT NOT NULL,
+                result TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (turn_id, attempt, call_id)
+            )
+        """)
+        conn.execute('''CREATE TABLE IF NOT EXISTS agent_actions (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+            turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            action_key TEXT NOT NULL, operation TEXT NOT NULL, arguments TEXT NOT NULL,
+            attempt INTEGER NOT NULL, status TEXT NOT NULL, result TEXT,
+            created_at TEXT NOT NULL, UNIQUE(turn_id, action_key))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS agent_interactions (
+            id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL, status TEXT NOT NULL, question TEXT NOT NULL, payload TEXT NOT NULL,
+            created_at TEXT NOT NULL, expires_at TEXT, resolved_by TEXT)''')
+        action_columns = {row['name'] for row in conn.execute('PRAGMA table_info(agent_actions)')}
+        for name in ('undo_at', 'undo_expected_revision', 'external_lease_until', 'undo_started_at'):
+            if name not in action_columns:
+                conn.execute(f'ALTER TABLE agent_actions ADD COLUMN {name} TEXT')
+        conn.execute('''CREATE TABLE IF NOT EXISTS chat_edits (
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, original_message_id TEXT NOT NULL, original_turn_id TEXT NOT NULL,
+            replacement_turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(conversation_id,request_id))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS agent_undo_requests (
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, target TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY(conversation_id,request_id))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS ai_turn_usage (
+            turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+            attempt INTEGER NOT NULL, created_at TEXT NOT NULL, metrics TEXT NOT NULL,
+            PRIMARY KEY(turn_id,attempt))''')
+        for table in ('ai_request_usage', 'ai_tool_usage'):
+            conn.execute(f'''CREATE TABLE IF NOT EXISTS {table} (
+                id TEXT PRIMARY KEY, turn_id TEXT NOT NULL REFERENCES chat_turns(id) ON DELETE CASCADE,
+                attempt INTEGER NOT NULL, metrics TEXT NOT NULL)''')
+            conn.execute(f'CREATE INDEX IF NOT EXISTS idx_{table}_turn ON {table}(turn_id,attempt)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_interactions_conversation_status ON agent_interactions(conversation_id,status,created_at)')
+        from backend.repositories.calendar import initialize as initialize_calendar
+        initialize_calendar(conn)
         conn.commit()
     except Exception:
         conn.rollback()

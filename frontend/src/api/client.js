@@ -1,36 +1,59 @@
-const baseUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+import { createCalendarApi } from './calendar.js'
 
-async function request(path, { signal, method = 'GET', body } = {}) {
+export const baseUrl = (import.meta.env?.VITE_API_URL || '/api').replace(/\/$/, '')
+const itemTimezone = () => `timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`
+
+async function request(path, { signal, method = 'GET', body, headers = {}, credentials } = {}) {
   let response
   try {
     response = await fetch(`${baseUrl}${path}`, {
-      signal, method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      signal, method, credentials,
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    throw new Error('Your workspace is unavailable. Check the connection and try again.')
+    const unavailable = new Error('Your workspace is unavailable. Check the connection and try again.')
+    unavailable.retryable = true
+    throw unavailable
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     const detail = data?.detail
-    throw new Error(Array.isArray(detail)
+    const error = new Error(Array.isArray(detail)
       ? detail.map((entry) => entry.msg).join('. ')
-      : typeof detail === 'string' ? detail : `The request could not be completed (${response.status}).`)
+      : typeof detail === 'string' ? detail : detail?.message || `The request could not be completed (${response.status}).`)
+    error.status = response.status
+    error.code = detail?.code
+    error.retryable = detail?.retryable ?? response.status >= 500
+    error.retryAfter = response.headers.get('Retry-After')
+    throw error
   }
   return response.status === 204 ? null : response.json()
 }
 
+export const calendarApi = createCalendarApi(request)
+
 export const api = {
-  items: (archived = false, signal) => request(`/items?archived=${archived}`, { signal }),
-  createItem: (body) => request('/items', { method: 'POST', body }),
-  updateItem: (id, body) => request(`/items/${id}`, { method: 'PATCH', body }),
-  deleteItem: (id) => request(`/items/${id}`, { method: 'DELETE' }),
+  conversations: (signal) => request('/chat/conversations', { signal }),
+  createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
+  promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),
+  editMessage: (id, messageId, body) => request(`/chat/conversations/${id}/messages/${messageId}/edit`, { method: 'POST', body, headers: { 'X-Dehaze-Calendar': '1' } }),
+  undoAction: (id, actionId, requestId) => request(`/chat/conversations/${id}/actions/${actionId}/undo`, { method: 'POST', body: { request_id: requestId }, headers: { 'X-Dehaze-Calendar': '1' } }),
+  undoTurn: (id, turnId, requestId) => request(`/chat/conversations/${id}/turns/${turnId}/undo`, { method: 'POST', body: { request_id: requestId } }),
+  conversation: (id, signal) => request(`/chat/conversations/${id}`, { signal }),
+  deleteConversation: (id) => request(`/chat/conversations/${id}`, { method: 'DELETE' }),
+  sendMessage: (id, body) => request(`/chat/conversations/${id}/messages`, { method: 'POST', body, headers: { 'X-Dehaze-Calendar': '1' } }),
+  retryTurn: (id, turnId, retryId) => request(`/chat/conversations/${id}/turns/${turnId}/retry`, { method: 'POST', body: { retry_request_id: retryId }, headers: { 'X-Dehaze-Calendar': '1' } }),
+  items: (archived = false, signal) => request(`/items?archived=${archived}&${itemTimezone()}`, { signal }),
+  item: (id) => request(`/items/${id}?${itemTimezone()}`),
+  createItem: (body) => request(`/items?${itemTimezone()}`, { method: 'POST', body }),
+  updateItem: (id, body) => request(`/items/${id}?${itemTimezone()}`, { method: 'PATCH', body }),
+  deleteItem: (id, revision) => request(`/items/${id}${revision ? `?expected_revision=${encodeURIComponent(revision)}` : ''}`, { method: 'DELETE' }),
   capture: (text) => request('/captures', { method: 'POST', body: { text } }),
   getCapture: (id, signal) => request(`/captures/${id}`, { signal }),
   reminders: (id, signal) => request(`/items/${id}/reminders`, { signal }),
   createReminder: (id, body) => request(`/items/${id}/reminders`, { method: 'POST', body }),
   updateReminder: (id, body) => request(`/reminders/${id}`, { method: 'PATCH', body }),
-  deleteReminder: (id) => request(`/reminders/${id}`, { method: 'DELETE' }),
+  deleteReminder: (id, revision) => request(`/reminders/${id}${revision ? `?expected_revision=${encodeURIComponent(revision)}` : ''}`, { method: 'DELETE' }),
 }
