@@ -48,3 +48,36 @@
 .calendar-event-dialog .editor-fields > p { font-size: 12px; }
 .calendar-event-dialog .dialog-content > .muted { margin-bottom: 18px; font-size: 12px; }
 @media (max-width: 900px) { .calendar-agenda-day { grid-template-columns: 110px minmax(0, 1fr); } .google-calendar { padding: 16px; } }
+
+.calendar-controls { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+.calendar-controls > .calendar-toolbar { gap: 10px; }
+.calendar-controls > .calendar-toolbar:last-child { flex: 1; }
+.calendar-controls .calendar-view-tabs { align-self: end; }
+.google-calendar { min-width: 0; gap: 16px; padding: 20px; }
+.is-connected .calendar-connection p { display: none; }
+.calendar-connection { font-size: 13px; }
+.calendar-toolbar select { min-width: 150px; max-width: 260px; }
+.calendar-toolbar small { font-size: 11px; color: var(--secondary-ink); }
+.calendar-event span, .calendar-event small, .calendar-agenda-day .muted { color: var(--secondary-ink); }
+.calendar-week-scroll { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .google-calendar { padding: 12px; }
+  .calendar-agenda-day { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; }
+  .calendar-controls { gap: 12px; }
+  .calendar-toolbar, .calendar-toolbar label { min-width: 0; max-width: 100%; }
+  .calendar-toolbar select { max-width: 100%; width: 100%; }
+  .calendar-toolbar label { flex: 1; }
+}
+
+.google-calendar { grid-template-columns: minmax(0, 1fr); }
+.google-calendar [role="tabpanel"] { min-width: 0; }
+.calendar-controls > .calendar-toolbar { min-width: 0; }
+.calendar-toolbar small { overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .calendar-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .calendar-controls > .calendar-toolbar { width: 100%; }
+  .calendar-controls .calendar-buttons { flex-wrap: nowrap; }
+  .calendar-controls > .calendar-toolbar:last-child label { min-width: 130px; }
+  .calendar-controls > .calendar-toolbar:last-child small { flex-basis: 100%; }
+}

@@ -214,7 +214,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     catch (failure) { setError(failure.message) }
   }
 
-  return <section className="google-calendar" aria-label="Google Calendar">
+  return <section className={`google-calendar ${status?.connected ? 'is-connected' : ''}`} aria-label="Google Calendar">
     <div className="calendar-connection"><div><strong>{connectionLabel(status)}</strong><p className="muted">Google events stay separate from your tasks and reminders.</p></div>
       <div className="calendar-buttons"><button className="button secondary" disabled={loading || busy} onClick={() => { setLoading(true); setError(''); setRefresh((value) => value + 1) }}>Refresh</button>
         {status?.connected ? <button className="text-button" disabled={busy || loading} onClick={disconnect}>Disconnect</button>
@@ -226,6 +226,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     {notice && <p role="status">{notice}</p>}
     {pending && status?.connected && <div className="calendar-recovery"><p>An event request needs recovery. Resume it before starting another write.</p><button className="button secondary" disabled={busy} onClick={() => detail(null)}>Resume request</button></div>}
     {status?.connected && <>
+      <div className="calendar-controls">
       <div className="calendar-toolbar"><label>Calendar<select value={calendarId} disabled={busy || loading} onChange={(e) => choose(e.target.value)}>
         <option value="">Choose a calendar</option>
         {calendarId && !selected && <option value={calendarId}>Preferred calendar</option>}
@@ -244,6 +245,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
         }}
         onClick={() => { setView(id); saveCalendarView(id) }}>{label}</button>)}</div>
       <div className="calendar-toolbar"><div className="calendar-buttons"><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, -7))} aria-label="Previous seven days">←</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(localDateKey())}>Today</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, 7))} aria-label="Next seven days">→</button></div><label>Starting<input type="date" value={day} onChange={(e) => { if (e.target.value) navigateDate(e.target.value) }} /></label><small>Times shown in {browserZone()}</small></div>
+      </div>
       {!calendarId ? <p>Choose a calendar to see its events.</p> : eventLoading ? <p role="status">Loading events…</p> : <>
         {!events.length && !error && <p>No events in these seven days.</p>}
         {view === 'week' ? <div id="calendar-week-panel" role="tabpanel" aria-labelledby="calendar-week-tab"><CalendarWeek events={events} day={day} busy={busy} onSelect={detail} /></div> : <div id="calendar-schedule-panel" role="tabpanel" aria-labelledby="calendar-schedule-tab" className="calendar-agenda">{agendaDays(events, day).map((group) => <section key={group.date} className="calendar-agenda-day"><h2>{displayDate(group.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>

@@ -4,6 +4,7 @@ import { beginQuickCapture, canAnswerInteraction, chatIdFromHash, creationKey, d
   selectionKey, shouldSubmitChatKey, submissionWasAccepted, writeChatState } from '../utils/chat'
 import Icon from './Icon'
 import ResponseBlocks from './ResponseBlocks'
+import { conversationForDisplay } from '../utils/chatPresentation'
 import './ChatPage.css'
 
 export default function ChatPage({ active, compact = false, onDataChanged, onEditResource }) {
@@ -24,12 +25,17 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
   const [promoting, setPromoting] = useState(false)
   const [editing, setEditing] = useState(() => readChatState(`edit.${selected}`))
   const [refresh, setRefresh] = useState(0)
+  const [submittedControl, setSubmittedControl] = useState(null)
   const inFlight = useRef(false)
   const creatingRef = useRef(false)
   const deletingRef = useRef(false)
   const promotingRef = useRef(false)
   const messageEnd = useRef(null)
   const messages = detail?.id === selected ? detail.messages : []
+  const displayMessages = conversationForDisplay(messages)
+  const selectedControl = outbox?.body?.interaction_id ? {
+    interactionId: outbox.body.interaction_id, controlId: outbox.body.control_id,
+  } : submittedControl?.conversationId === selected ? submittedControl : null
   const latest = messages.at(-1)
   const latestUser = messages.findLast((message) => message.role === 'user')
   const activeMutations = latest?.envelope?.blocks.some((block) => block.type === 'action_result' && !block.undone &&
@@ -214,7 +220,8 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
   }
 
   function respondToControl(interaction, control) {
-    if (loading || inFlight.current || outbox) return
+    if (loading || inFlight.current || outbox || selectedControl?.interactionId === interaction.interaction_id) return
+    setSubmittedControl({ conversationId: selectedRef.current, interactionId: interaction.interaction_id, controlId: control.id })
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: control.label,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat',
       interaction_id: interaction.interaction_id, control_id: control.id } })
@@ -266,7 +273,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
         {!selected && !compact && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p><button className="button primary" onClick={newConversation} disabled={creating}>Start a conversation</button></div>}
         {selected && loading && !detail && <p className="field-hint" role="status">Restoring conversation…</p>}
         {selected && !loading && !messages.length && !error && <p className="chat-start-hint">What’s on your mind?</p>}
-        {messages.map((message) => <article key={message.id} className={`chat-message chat-${message.role}`}>
+        {displayMessages.map((message) => <article key={message.id} className={`chat-message chat-${message.role}`}>
           <div className="chat-message-label">{message.role === 'user' ? 'You' : 'Agent'}<time dateTime={message.created_at}>{new Date(message.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></div>
           {message.role === 'user' ? editing?.messageId === message.id ? <form className="chat-edit-form" onSubmit={saveEdit}>
             <label className="sr-only" htmlFor={`edit-${message.id}`}>Edit message</label>
@@ -277,7 +284,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
             <button className="button secondary" type="submit" disabled={busy || Boolean(outbox) || loading || activeMutations || !editing.text.trim()}>Save and regenerate</button>
             <button className="text-button" type="button" disabled={busy || Boolean(outbox)} onClick={cancelEdit}>Cancel</button>
           </form> : <><p className="chat-text">{message.text}</p>{message.id === latestUser?.id && message.status !== 'processing' && <button className="text-button" disabled={busy || loading || Boolean(outbox)} onClick={() => editMessage(message)}>Edit message</button>}</>
-            : message.envelope ? <ResponseBlocks envelope={message.envelope} busy={busy} onUndo={latest?.status === 'processing' || outbox || loading ? undefined : undoAction}
+            : message.envelope ? <ResponseBlocks envelope={message.envelope} selectedControl={selectedControl} busy={busy} onUndo={latest?.status === 'processing' || outbox || loading ? undefined : undoAction}
               onEdit={latest?.status === 'processing' || outbox || loading || !onEditResource ? undefined : editResource}
               onControl={canAnswerInteraction(latest, outbox, loading) ? respondToControl : undefined}
               onRetry={message.status === 'failed' && latest?.turn_id === message.turn_id ? () => transmit({ kind: 'retry', turnId: message.turn_id, baseAttempt: message.attempt, retryId: crypto.randomUUID() }) : undefined} />

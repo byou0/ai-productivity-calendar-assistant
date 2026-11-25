@@ -4,16 +4,19 @@ import { sections, scheduleForm, schedulePayload } from '../utils/dates'
 import Icon from './Icon'
 import ScheduleFields from './ScheduleFields'
 import ReminderList from './ReminderList'
+import { organizationDraft } from '../utils/items'
 
-export default function ItemEditor({ item, onClose, onSave, onDelete }) {
+export default function ItemEditor({ item, initialType, onClose, onSave, onDelete }) {
   const dialog = useRef(null)
   const editingRevision = useRef(item.revision)
+  const submitting = useRef(false)
   const [title, setTitle] = useState(item.title)
   const [description, setDescription] = useState(item.description || '')
-  const [type, setType] = useState(item.type)
-  const [section, setSection] = useState(item.section)
-  const [sectionTouched, setSectionTouched] = useState(false)
-  const [sectionMode, setSectionMode] = useState(item.section_mode || 'manual')
+  const initial = initialType ? organizationDraft(item, initialType) : item
+  const [type, setType] = useState(initial.type)
+  const [section, setSection] = useState(initial.section)
+  const [sectionTouched, setSectionTouched] = useState(initial.section !== item.section)
+  const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || 'manual')
   const [sectionModeTouched, setSectionModeTouched] = useState(false)
   const [schedule, setSchedule] = useState(() => scheduleForm(item))
   const [archived, setArchived] = useState(Boolean(item.archived_at))
@@ -34,47 +37,54 @@ export default function ItemEditor({ item, onClose, onSave, onDelete }) {
   }, [item.capture_id])
 
   function close() {
-    if (busy) return
+    if (busy || submitting.current) return
     if (formRef.current?.dataset.dirty && !window.confirm('Close without saving your item changes?')) return
     onClose()
   }
 
   async function save(event) {
-    event.preventDefault(); setBusy(true); setError('')
+    event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true; setBusy(true); setError('')
     try {
       const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(scheduleForm(item))
-      await onSave(item.id, { title: title.trim(), description: description || null, type, ...(sectionTouched ? { section } : {}),
-        ...((sectionModeTouched || (sectionTouched && section !== 'cleared')) ? { section_mode: sectionMode } : {}),
+      if (type === 'note' && section === 'cleared') throw new Error('Choose an active section for this note. Notes cannot be completed.')
+      const typeChanged = type !== item.type
+      await onSave(item.id, { title: title.trim(), description: description || null, type, ...((sectionTouched || typeChanged) ? { section } : {}),
+        ...(typeChanged && section !== 'cleared' && !sectionModeTouched ? { section_mode: 'manual' }
+          : (sectionModeTouched || (sectionTouched && section !== 'cleared')) ? { section_mode: sectionMode } : {}),
         expected_revision: editingRevision.current, archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
       onClose()
     } catch (error) { setError(error.message) }
-    finally { setBusy(false) }
+    finally { submitting.current = false; setBusy(false) }
   }
 
   async function remove() {
+    if (submitting.current) return
     if (!window.confirm('Delete this item and its reminders? Original capture text will be kept.')) return
-    setBusy(true); setError('')
+    submitting.current = true; setBusy(true); setError('')
     try { await onDelete(item.id); onClose() }
     catch (error) { setError(error.message) }
-    finally { setBusy(false) }
+    finally { submitting.current = false; setBusy(false) }
   }
 
   return <dialog className="item-dialog" ref={dialog} aria-labelledby="item-detail-title" onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="dialog-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="item-detail-title">Item details</h2></div><button className="icon-button" onClick={close} disabled={busy} aria-label="Close item details"><Icon name="close" /></button></header>
     <div className="dialog-content">
-      {item.section === 'inbox' && <div className="inbox-guidance"><Icon name="inbox" /><p>A thought can become a task, or a note worth keeping. You decide where it goes next.</p></div>}
+      {item.section === 'inbox' && <div className="inbox-guidance"><Icon name="inbox" /><p>{initialType ? 'Review the suggested destination below. Nothing changes until you save.' : 'A thought can become a task, or a note worth keeping. You decide where it goes next.'}</p></div>}
       <form ref={formRef} onSubmit={save} onChange={() => { formRef.current.dataset.dirty = 'true' }}>
         <fieldset disabled={busy} className="plain-fieldset editor-fields">
           <label>Title<textarea rows={2} value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
           <label>Description<textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A little more context, if you need it…" /></label>
-          <div className="field-pair"><label>Save as<select value={type} onChange={(e) => { setType(e.target.value); if (e.target.value === 'note' && section === 'cleared') { setSection('inbox'); setSectionTouched(true) } }}><option value="note">Note</option><option value="task">Task</option></select></label><label>Place in<select value={sectionTouched ? section : item.section} onChange={(e) => { setSection(e.target.value); setSectionTouched(true); if (e.target.value !== 'cleared') setSectionMode('manual') }}>{Object.entries(sections).filter(([key]) => type === 'task' || key !== 'cleared').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
+          <div className="field-pair"><label>Save as<select value={type} onChange={(e) => setType(e.target.value)}><option value="note">Note</option><option value="task">Task</option></select></label><label>Place in<select value={section} onChange={(e) => { setSection(e.target.value); setSectionTouched(true); if (e.target.value !== 'cleared') setSectionMode('manual') }}>{Object.entries(sections).map(([key, label]) => <option key={key} value={key} disabled={type === 'note' && key === 'cleared'}>{label}</option>)}</select></label></div>
+          {type === 'note' && section === 'cleared' && <p className="inline-error" role="alert">Choose an active section for this note. Notes cannot be completed.</p>}
           {type === 'task' && sectionMode === 'manual' && <small>Manually placed · <button type="button" className="text-button" onClick={() => {
             setSectionMode('automatic'); setSectionModeTouched(true); formRef.current.dataset.dirty = 'true'
           }}>Reset to automatic</button></small>}
           <ScheduleFields value={schedule} onChange={setSchedule} />
           <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>
           {error && <p role="alert" className="inline-error">{error}</p>}
-          <div className="form-actions"><button className="text-button danger" type="button" onClick={remove}>Delete item</button><button className="button primary" type="submit" disabled={!title.trim()}>{busy ? 'Saving…' : 'Save changes'}<Icon name="check" size={15} /></button></div>
+          <div className="form-actions"><button className="text-button danger" type="button" onClick={remove}>Delete item</button><button className="button secondary" type="button" onClick={close}>Cancel</button><button className="button primary" type="submit" disabled={!title.trim() || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : 'Save changes'}<Icon name="check" size={15} /></button></div>
         </fieldset>
       </form>
       <ReminderList item={item} />

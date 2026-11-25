@@ -207,3 +207,53 @@ the backend's loopback-only local profile model, not authenticated multi-user ac
 and `src/utils/` contains scheduling, task and Chat helpers. `App.jsx` coordinates
 navigation and dashboard data. See the [backend documentation](../backend/README.md)
 for API, configuration and usage diagnostics.
+
+
+## Workspace interactions
+
+- In Focus shows overdue work first, followed by today, upcoming deadlines and
+  undated work. This changes display order only, not saved categories or manual placement.
+- Tasks & notes and Overview section views show both types by default. The Show
+  filter can narrow to Tasks only or Notes only, independently of organization.
+  Section and type restore from hashes such as `#tasks/in_focus/note`. Overview's
+  View all opens `#section/on_horizon` (or In Focus) with both types visible.
+- Quick Capture starts in AI mode on first use. The selected mode and unfinished
+  Manual text, task option, section and date are saved in this browser. A successful
+  save clears the text and date; a failed save keeps them. Enter saves the Manual
+  capture, Shift+Enter adds a newline, matching the AI composers.
+- Thought Inbox offers Make task, Keep as note and Discuss with AI. Make task
+  and Keep as note open the existing editor with a selected type and a visible
+  suggested destination (In Focus for tasks, On the Horizon for notes). Users can
+  change the destination before saving. Existing organized destinations are kept
+  during type changes. Cancel leaves the saved item unchanged. Saving updates
+  the same record, preserving its capture reference, and provides an Open item
+  shortcut. Discuss with AI opens an editable conversation draft referencing the
+  saved item; it does not send the draft automatically.
+- Cleared includes a Completed this week count, using local Monday midnight and
+  current completion timestamps. Reopened items no longer contribute to the count.
+- Active and archived item reads fail independently. Available records remain
+  visible while a localized warning offers retry.
+- Narrow screens use a Menu button; the weekly Calendar scrolls within its own
+  panel. Chat keeps its composer visible while messages scroll independently.
+
+Frontend checks: `node --test frontend/tests/*.test.js` from the repository root;
+run `npm run lint` and `npm run build` from `frontend/`.
+
+
+## Chat interaction feedback
+
+Suggestion choices retain their existing submit behavior and show a selected/sending
+state immediately. While a choice is being sent, the controls are disabled; recovery
+continues through the existing saved submission and retry flow.
+
+Clarification questions render inline as assistant text, with choice buttons only
+when supplied. Answered questions keep their original wording without inactive
+buttons or a generic resolved card; the following user message preserves the answer.
+Original proposal context remains expandable when present. Cancelled or expired
+clarifications retain a brief status note. Confirmation cards and their expandable
+resolved history are unchanged. Pending questions remain fully interactive. Repeated successful action records render once at their latest occurrence,
+matched by action ID; failures remain visible. Saved tool actions and completed tasks
+use distinct labels. Available Edit/Undo controls and the persisted transcript are kept.
+
+Workspace buttons, filters, completion controls and Calendar controls share hover,
+pressed and focus feedback. Reduced-motion preferences disable their transitions.
