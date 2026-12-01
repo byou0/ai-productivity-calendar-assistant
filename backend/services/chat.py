@@ -7,6 +7,7 @@ from backend.ai import read_tools
 from backend.ai import write_tools
 from backend.ai import calendar_tools
 from backend.services import actions
+from backend.services import creation_batches
 from backend.ai import context, usage
 from time import monotonic
 import json
@@ -39,7 +40,11 @@ def _process_claim(turn, claimed):
             def execute_tool(call):
                 started = monotonic()
                 try:
-                    if call.name in write_tools.MODELS or call.name in calendar_tools.WRITES:
+                    if call.name == 'propose_creation_batch':
+                        result = creation_batches.stage(turn, call.arguments)
+                        if result.get('ok'):
+                            actions.finalize(turn)
+                    elif call.name in write_tools.MODELS or call.name in calendar_tools.WRITES:
                         result = actions.stage(turn, call.name, call.arguments)
                         calendar_tools.execute_pending(turn)
                         result = calendar_tools.refresh_results(result)

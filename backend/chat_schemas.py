@@ -18,6 +18,12 @@ class ConversationCreate(ChatModel):
     is_temporary: bool = False
 
 
+class CreationChoice(ChatModel):
+    action_id: UUID
+    included: bool = True
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+
+
 class MessageCreate(ChatModel):
     client_message_id: UUID
     text: str = Field(min_length=1, max_length=8000)
@@ -26,12 +32,13 @@ class MessageCreate(ChatModel):
     interaction_id: UUID | None = None
     control_id: UUID | None = None
     reminder_choices: list[ConfirmReminder] = Field(default_factory=list, max_length=20)
+    creation_choices: list[CreationChoice] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode='after')
     def control_pair(self):
         if (self.interaction_id is None) != (self.control_id is None):
             raise ValueError('Interaction and control IDs must be supplied together')
-        if self.reminder_choices and not self.interaction_id:
+        if (self.reminder_choices or self.creation_choices) and not self.interaction_id:
             raise ValueError('Reminder choices belong to an existing confirmation.')
         return self
 

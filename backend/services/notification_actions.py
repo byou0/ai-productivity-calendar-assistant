@@ -8,6 +8,8 @@ from backend.services.records import RecordConflict
 
 def offer(row, zone):
     args = json.loads(row['arguments'])
+    if args.get('_has_attached_reminder'):
+        return None
     operation = row['operation']
     eligible = operation == 'create_item' and args['item'].get('section') != 'cleared' and bool(args['item'].get('due_date') or args['item'].get('due_at') or args['item'].get('recurrence_schedule'))
     eligible = eligible or operation == 'create_routine' and bool(args['routine'].get('schedule'))
