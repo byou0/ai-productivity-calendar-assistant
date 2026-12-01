@@ -2,11 +2,17 @@
 
 from pathlib import Path
 import sqlite3
+import os
+from dotenv import load_dotenv
 
 
 # An absolute path keeps the same database when you run from another directory.
 # *.sqlite3 is already excluded by the repository's .gitignore.
-DATABASE_PATH = Path(__file__).resolve().parent / "productivity.sqlite3"
+load_dotenv(Path(__file__).resolve().parents[1] / '.env', override=False)
+_configured_path = os.getenv('SQLITE_DATABASE_PATH')
+DATABASE_PATH = Path(_configured_path).expanduser() if _configured_path else Path(__file__).resolve().parent / 'productivity.sqlite3'
+if not DATABASE_PATH.is_absolute():
+    DATABASE_PATH = Path(__file__).resolve().parents[1] / DATABASE_PATH
 
 
 def get_connection() -> sqlite3.Connection:
@@ -219,6 +225,8 @@ def initialize_database() -> None:
         initialize_calendar(conn)
         from backend.repositories.routines import initialize as initialize_routines
         initialize_routines(conn)
+        from backend.repositories.notifications import initialize as initialize_notifications
+        initialize_notifications(conn)
         conn.commit()
     except Exception:
         conn.rollback()

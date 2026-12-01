@@ -7,4 +7,5 @@ google-auth-oauthlib
 cryptography
 gcsa
 openai
+APScheduler>=3.11,<4
 Pillow>=12,<14

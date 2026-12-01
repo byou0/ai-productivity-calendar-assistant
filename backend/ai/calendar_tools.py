@@ -222,6 +222,14 @@ def execute_pending(turn):
                     'message': error.message if isinstance(error, CalendarFailure) else 'Calendar could not complete the request. Retry the saved reply to recover the same operation.',
                     'retryable': error.retryable if isinstance(error, CalendarFailure) else True}}
         with closing(get_connection()) as connection, connection:
+            if status == 'succeeded':
+                from backend.services.notification_actions import attach
+                try:
+                    attach(connection, row, args, result)
+                except Exception:
+                    # External event creation cannot be rolled back by SQLite.
+                    # Keep its successful ledger result and report the local gap.
+                    result['notification_warning'] = 'The event was saved, but no app reminder was added. Google alerts are not duplicated; review reminder settings in Notifications.'
             connection.execute('''UPDATE agent_actions SET status=?,result=?,external_lease_until=NULL
                 WHERE id=? AND status='executing' AND external_lease_until=?''', (status, json.dumps(result), row['id'], lease))
 

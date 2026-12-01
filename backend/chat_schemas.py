@@ -6,6 +6,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from backend.notification_schemas import ConfirmReminder
 
 
 class ChatModel(BaseModel):
@@ -24,11 +25,14 @@ class MessageCreate(ChatModel):
     source: Literal["chat", "quick_capture"] = "chat"
     interaction_id: UUID | None = None
     control_id: UUID | None = None
+    reminder_choices: list[ConfirmReminder] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode='after')
     def control_pair(self):
         if (self.interaction_id is None) != (self.control_id is None):
             raise ValueError('Interaction and control IDs must be supplied together')
+        if self.reminder_choices and not self.interaction_id:
+            raise ValueError('Reminder choices belong to an existing confirmation.')
         return self
 
     @field_validator("text")
@@ -95,6 +99,7 @@ class ActionResultBlock(ChatModel):
     assumptions: list[dict] = []
     error: dict | None = None
     controls: list[dict] = []
+    notification: dict | None = None
 
 
 class InteractionBlock(ChatModel):

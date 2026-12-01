@@ -25,6 +25,7 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     now = datetime.now(timezone.utc).isoformat()
     fields = item.model_dump(mode="json")
     fields.pop('recurrence_schedule', None)
+    fields.pop('notification', None)
     if item.recurrence_schedule:
         from backend.recurrence import DUE_FIELDS
         fields.update({key: None for key in DUE_FIELDS})
@@ -43,6 +44,11 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     if item.recurrence_schedule:
         from backend.repositories.routines import version
         version(connection, 'task', cursor.lastrowid, item.recurrence_schedule, now)
+    if item.notification and item.notification.enabled:
+        from backend.notification_schemas import RuleCreate
+        from backend.services.notifications import create_rule
+        create_rule(RuleCreate(**item.notification.model_dump(mode='json'), source_kind='item', source_id=str(cursor.lastrowid),
+            request_id=uuid4(), expected_revision=fields['revision']), connection)
     return dict(connection.execute(
         "SELECT * FROM items WHERE id = ?", (cursor.lastrowid,)
     ).fetchone())
@@ -117,7 +123,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
         if changes.get('section_mode') == 'manual' and 'section' not in changes and not existing['completed_at']:
             # Pin the section the user sees, which may differ from the persisted base.
             changes['section'] = project(existing, timezone_name, connection=connection)['section']
-        values = {key: existing[key] for key in ItemCreate.model_fields if key != 'recurrence_schedule'}
+        values = {key: existing[key] for key in ItemCreate.model_fields if key not in ('recurrence_schedule', 'notification')}
         values.update(changes)
         if completed is True:
             values["section"] = "cleared"
@@ -131,6 +137,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
         )
         fields = validated.model_dump(mode="json")
         fields.pop('recurrence_schedule', None)
+        fields.pop('notification', None)
         fields.update(completed_at=completed_at, updated_at=now, revision=uuid4().hex)
         if "section" in changes:
             fields["section_origin"] = "explicit"

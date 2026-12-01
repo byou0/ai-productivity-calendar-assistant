@@ -173,8 +173,9 @@ presentation. Deletions require confirmation, and ambiguous event references nee
 clarification. Event changes refresh Calendar and the Overview calendar. For an
 uncertain Calendar error, use Retry reply to recover the same operation safely.
 Reminder capture can create a missing associated task without asking permission;
-dates without times are saved as date-only reminders, without delivering a
-notification. Clarification appears once, with optional suggestions.
+dates without times are saved as date-only reminders. The notification service
+uses its visible default hour for these reminders; it does not invent a task
+deadline. Clarification appears once, with optional suggestions.
 
 Use Delete chat in the selected thread's header to remove its saved history and
 local draft. Tasks, notes, captures and reminders remain. Deletion is unavailable
@@ -209,8 +210,8 @@ possible. Existing event editing, Undo and manual Calendar controls are unchange
 
 ## Current limits
 
-Notification delivery, routines, settings and deleted Calendar event restoration remain
-unavailable. Calendar events stay separate from workspace task deadlines. Calendar retains
+Settings and deleted Calendar event restoration remain unavailable. Web Push and
+email are not implemented. Calendar events stay separate from workspace task deadlines. Calendar retains
 the backend's loopback-only local profile model, not authenticated multi-user access.
 
 ## Source layout
@@ -269,3 +270,20 @@ use distinct labels. Available Edit/Undo controls and the persisted transcript a
 
 Workspace buttons, filters, completion controls and Calendar controls share hover,
 pressed and focus feedback. Reduced-motion preferences disable their transitions.
+
+## Notifications
+
+The header bell shows the persistent inbox, unread count, source navigation and
+reminder settings. In-app delivery works without browser permission. Enable browser
+alerts explicitly from the bell; blocked or unsupported browsers retain the inbox.
+Alerts use durable server claims and stable tags to avoid replay on polling/refresh.
+Closing the app stops foreground alerts; saved in-app notifications remain.
+
+Task and scheduled-routine creation offer an optional, initially disabled app
+reminder. Date-only reminders show an explicit hour (initially 9 AM). Existing
+eligible editors expose reminder settings for their saved schedule. AI confirmations
+share these controls and execute accepted internal rules with the source action;
+there is no second confirmation flow. Passive routines have no automatic reminders.
+Google alerts are not duplicated for Calendar events. See
+[backend notification documentation](../backend/NOTIFICATIONS.md) for scheduling,
+connection/profile boundaries and deployment requirements.

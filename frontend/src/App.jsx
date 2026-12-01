@@ -10,6 +10,7 @@ import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
 import ClearedList from './components/ClearedList'
 import ItemEditor from './components/ItemEditor'
+import NotificationCenter from './components/NotificationCenter'
 import OverviewCalendar from './components/OverviewCalendar'
 import Icon from './components/Icon'
 import { localDateKey, sections } from './utils/dates'
@@ -143,6 +144,13 @@ export default function App() {
     navigate('tasks', ['in_focus', 'on_horizon'].includes(saved.section) ? saved.section : 'all')
     setNotice({ message: `Created task: ${saved.title}.`, itemId: saved.id })
     return saved
+  }
+
+  async function openNotification(target) {
+    if (target.kind === 'routine') { setRoutineTarget(target.id); navigate('routines'); return }
+    if (target.kind === 'calendar_event') { openCalendar({ id: target.id, calendar_id: target.calendar_id }); return }
+    const item = await api.item(target.id)
+    upsert(item); navigate('tasks', 'all'); openItem(item)
   }
 
   function openCalendar(event) {
@@ -305,7 +313,7 @@ export default function App() {
   return <div className={`app-shell ${navOpen ? 'nav-open' : ''}`}>
     <Sidebar page={page === 'section' ? 'tasks' : page} onNavigate={navigate} items={items} />
     <div className="app-main">
-      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right">{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
+      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right"><NotificationCenter onOpen={openNotification} />{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
       <main className={`workspace-content ${page === 'chat' ? 'workspace-chat' : ''}`}>
         <div className={`page-heading ${page === 'tasks' || page === 'section' ? 'task-page-heading' : ''}`}><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{(page === 'tasks' || page === 'section') && <button className="button primary" onClick={() => setCreatingTask(true)}>Create Task</button>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
         <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>

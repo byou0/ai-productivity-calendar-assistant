@@ -81,7 +81,7 @@ def gate(turn, row, args, lease):
     question = f"This overlaps {len(conflicts)} event(s) on the selected calendar: {titles}. Schedule anyway or choose another time?"[:600]
     payload = {'calendar_conflict': True, 'action_ids': [row['id']], 'conflict_signatures': signatures,
         'conflicts': conflicts, 'known_intent': 'Resolve overlap for the saved proposed event.', 'missing_fields': [],
-        'preview': [preview(row)], 'controls': [
+        'preview': [preview(row, turn['timezone'])], 'controls': [
             {'id': str(uuid4()), 'kind': kind, 'label': label} for kind, label in
             [('confirm', 'Schedule anyway'), ('answer', 'Choose another time'), ('cancel', 'Cancel')]]}
     with closing(get_connection()) as connection, connection:

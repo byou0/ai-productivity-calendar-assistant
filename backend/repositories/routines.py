@@ -100,6 +100,11 @@ def create(data, connection=None):
         ident = conn.execute('INSERT INTO routines(title,description,schedule,revision,created_at,updated_at,show_in_overview) VALUES(?,?,?,?,?,?,?)',
             (data.title, data.description, data.schedule.model_dump_json() if data.schedule else None, uuid4().hex, stamp, stamp, int(data.show_in_overview))).lastrowid
         version(conn, 'routine', ident, data.schedule, stamp)
+        if data.notification and data.notification.enabled:
+            from backend.notification_schemas import RuleCreate
+            from backend.services.notifications import create_rule
+            create_rule(RuleCreate(**data.notification.model_dump(mode='json'), source_kind='routine', source_id=str(ident),
+                request_id=uuid4(), expected_revision=parent(conn, 'routine', ident)['revision']), conn)
         return describe(conn, 'routine', ident)
 
 

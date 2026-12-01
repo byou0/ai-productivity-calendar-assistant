@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import RecurrenceFields from './RecurrenceFields'
+import ReminderChoice from './ReminderChoice'
+import SourceReminderSettings from './SourceReminderSettings'
 import { localDay, markPayload, recurrenceLabel, elapsedLabel } from '../utils/recurrence'
 import './RoutinesPage.css'
 
@@ -10,6 +12,7 @@ function RoutineEditor({ routine, onClose, onSaved }) {
   const [title, setTitle] = useState(routine?.title || '')
   const [description, setDescription] = useState(routine?.description || '')
   const [schedule, setSchedule] = useState(routine?.schedule || null)
+  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
   const [busy, setBusy] = useState(false)
   const [persisted, setPersisted] = useState(false)
   const [error, setError] = useState('')
@@ -21,7 +24,8 @@ function RoutineEditor({ routine, onClose, onSaved }) {
     try {
       if (persisted) { await onSaved(); onClose(); return }
       if (schedule?.frequency === 'weekdays' && !schedule.weekdays.length) throw new Error('Choose at least one weekday.')
-      const body = { title: title.trim(), description: description || null, schedule }
+      const body = { title: title.trim(), description: description || null, schedule,
+        ...(!routine && schedule && notification.enabled ? { notification: { ...notification, timezone: schedule.timezone } } : {}) }
       if (routine) await api.updateRoutine(routine.id, { ...body, expected_revision: routine.revision })
       else await api.createRoutine(body)
       setPersisted(true)
@@ -35,9 +39,11 @@ function RoutineEditor({ routine, onClose, onSaved }) {
       <label>Title<input autoFocus required maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
       <label>Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       <RecurrenceFields value={schedule} onChange={setSchedule} />
+      {!routine && schedule && <ReminderChoice value={{ ...notification, timezone: schedule.timezone }} onChange={setNotification} dateOnly={!schedule.scheduled_time} />}
       {!schedule && <p className="muted">A passive routine tracks time since your last mark, without deadlines.</p>}
       {error && <p role="alert" className="inline-error">{error}</p>}
     </fieldset><div className="form-actions"><button type="button" className="button secondary" disabled={busy} onClick={onClose}>{persisted ? 'Close' : 'Cancel'}</button><button className="button primary" disabled={!title.trim() || busy}>{busy ? 'Saving…' : persisted ? 'Refresh saved routine' : 'Save routine'}</button></div></form>
+    {routine?.schedule && <div className="dialog-content"><SourceReminderSettings kind="routine" id={routine.id} revision={routine.revision} sourceTimezone={routine.schedule.timezone} dateOnly={!routine.schedule.scheduled_time} /></div>}
   </dialog>
 }
 

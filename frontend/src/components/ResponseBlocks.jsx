@@ -3,6 +3,9 @@ import { renderChatText, visibleAssumptions, interactionStatusLabel } from '../u
 import Icon from './Icon'
 import { eventLabel } from '../utils/calendar'
 import { recurrenceLabel } from '../utils/recurrence'
+import { useState } from 'react'
+import ReminderChoice from './ReminderChoice'
+import { readChatState, writeChatState } from '../utils/chat'
 
 function previewDetails(action) {
   const args = action.arguments || {}
@@ -33,6 +36,33 @@ function interactionPreview(block) {
   </li>)}</ul>
 }
 
+function interactionControls(block, onControl, busy, selection, selectedControl, reminders = []) {
+  return block.controls.length > 0 && <div className="interaction-controls">{block.controls.map((control) => {
+    const chosen = selection && selectedControl.controlId === control.id
+    return <button type="button" className="button secondary suggestion-button" aria-pressed={Boolean(chosen)}
+      disabled={busy || !onControl || selection} key={control.id}
+      onClick={() => onControl(block, control, control.kind === 'confirm' ? reminders : [])}>
+      <span>{control.label}</span>{chosen && <><Icon name="check" size={14} /><span className="suggestion-feedback" role="status">{busy ? 'Sending...' : 'Selected'}</span></>}
+    </button>
+  })}</div>
+}
+
+function ReminderConfirmation({ block, onControl, busy, selection, selectedControl }) {
+  const [choices, setChoices] = useState(() => readChatState(`notification.choices.${block.interaction_id}`, {}))
+  const offers = block.preview.filter((action) => action.reminder_offer)
+  const payload = offers.filter((action) => (choices[action.action_id] || action.reminder_offer).enabled).map((action) => {
+    const value = choices[action.action_id] || action.reminder_offer
+    return { action_id: action.action_id, enabled: value.enabled, offset_minutes: value.offset_minutes, date_hour: value.date_hour, timezone: value.timezone }
+  })
+  return <>{offers.map((action) => <ReminderChoice key={action.action_id}
+    label={`Add an app reminder for ${action.title || 'this action'}`} disabled={busy || Boolean(selection)}
+    dateOnly={!action.arguments?.item?.due_at && !action.arguments?.event?.start?.date_time && !(action.arguments?.routine?.schedule || action.arguments?.item?.recurrence_schedule)?.scheduled_time}
+    value={choices[action.action_id] || action.reminder_offer} onChange={(value) => {
+      const next = { ...choices, [action.action_id]: value }
+      setChoices(next); writeChatState(`notification.choices.${block.interaction_id}`, next)
+    }} />)}{interactionControls(block, onControl, busy, selection, selectedControl, payload)}</>
+}
+
 export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, onEdit, busy = false, selectedControl }) {
   const groups = new Map()
   const plainQuestion = (text) => text.replaceAll('**', '').trim()
@@ -58,6 +88,7 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
         <div className="chat-action-heading"><strong>{block.summary}</strong><span className="action-status">{status}</span></div>
         {details && <p className="chat-action-details">{details}</p>}
         {block.error && <p className="inline-error">{block.error.message}</p>}
+        {!block.undone && block.notification && <p className="field-hint">{block.notification.status === 'saved' ? 'App reminder saved. Manage it in Notifications.' : block.notification.message}</p>}
         {visibleAssumptions(block.assumptions).map((assumption, position) => <p className="field-hint" key={position}>{assumption.explanation}</p>)}
         {Boolean(block.controls?.length) && <div className="action-controls">
           {block.controls.filter((control) => control.kind === 'edit').map((control) => <button key={control.id} className="text-button" disabled={busy || !onEdit} onClick={() => onEdit(block)}>{control.label}</button>)}
@@ -76,12 +107,9 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
       return <div className={clarification ? 'chat-clarification' : 'chat-interaction'} key={block.interaction_id} data-state={block.status} aria-busy={Boolean(pending && selection && busy)}>
         {clarification ? <p className="chat-text">{renderChatText(block.question)}</p> : <strong>{block.question}</strong>}
         {!pending && clarification && block.preview?.length ? <details className="chat-interaction-history"><summary>Original context</summary>{interactionPreview(block)}</details> : pending && interactionPreview(block)}
-        {pending && block.controls.length > 0 && <div className="interaction-controls">{block.controls.map((control) => {
-          const chosen = selection && selectedControl.controlId === control.id
-          return <button type="button" className="button secondary suggestion-button" aria-pressed={Boolean(chosen)} disabled={busy || !onControl || selection} key={control.id} onClick={() => onControl(block, control)}>
-            <span>{control.label}</span>{chosen && <><Icon name="check" size={14} /><span className="suggestion-feedback" role="status">{busy ? 'Sending…' : 'Selected'}</span></>}
-          </button>
-        })}</div>}
+        {pending && ((block.preview || []).some((action) => action.reminder_offer) && !clarification
+          ? <ReminderConfirmation block={block} onControl={onControl} busy={busy} selection={selection} selectedControl={selectedControl} />
+          : interactionControls(block, onControl, busy, selection, selectedControl))}
         {clarification && !pending && block.status !== 'resolved' && <p className="field-hint">{interactionStatusLabel(block)}</p>}
       </div>
     }

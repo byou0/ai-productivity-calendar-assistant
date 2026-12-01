@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { calendarApi } from '../api/client'
 import { browserZone, calendarError, eventForm, eventPayload, localCandidates, shouldRetainOperation } from '../utils/calendar'
 import Icon from './Icon'
+import SourceReminderSettings from './SourceReminderSettings'
 
 export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError }) {
   const dialog = useRef(null)
@@ -96,6 +97,7 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
     finally { busyRef.current = false; setBusy(false) }
   }
 
+  const googleAlerts = current?.google_alerts_configured ?? Boolean(current?.google_reminders?.useDefault || current?.google_reminders?.overrides?.length)
   return <dialog className="item-dialog calendar-event-dialog" ref={dialog} aria-labelledby="calendar-event-heading" onCancel={(e) => { e.preventDefault(); close() }}>
     <header className="dialog-header"><h2 id="calendar-event-heading">{current ? 'Event details' : 'New event'}</h2><button className="icon-button" type="button" onClick={close} disabled={busy} aria-label="Close event"><Icon name="close" /></button></header>
     <div className="dialog-content">
@@ -126,6 +128,8 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
           {!editable && <button className="button secondary" type="button" onClick={close}>Close</button>}
         </div>
       </form>
+      {current && !googleAlerts && <SourceReminderSettings kind="calendar_event" id={current.id} calendarId={current.calendar_id} revision={current.etag} dateOnly={Boolean(current.start.date)} />}
+      {current && googleAlerts && <p className="field-hint">Google Calendar already manages reminders for this event. App alerts are not duplicated.</p>}
     </div>
   </dialog>
 }
