@@ -2,17 +2,50 @@ export const localDay = () => {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
-export const newSchedule = () => ({ frequency: 'daily', start_date: localDay(), weekdays: [], scheduled_time: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+export const newSchedule = () => ({ frequency: 'daily', start_date: localDay(), weekdays: [], day_of_month: null, scheduled_time: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+export function newScheduleFromDue(item = {}) {
+  const schedule = newSchedule()
+  if (item.due_date) schedule.start_date = item.due_date
+  else if (item.due_at) {
+    const instant = new Date(item.due_at)
+    schedule.start_date = `${instant.getFullYear()}-${String(instant.getMonth() + 1).padStart(2, '0')}-${String(instant.getDate()).padStart(2, '0')}`
+    schedule.scheduled_time = `${String(instant.getHours()).padStart(2, '0')}:${String(instant.getMinutes()).padStart(2, '0')}:${String(instant.getSeconds()).padStart(2, '0')}`
+  }
+  return schedule
+}
+export function dueConflicts(schedule, item = {}) {
+  if (!schedule || !Object.entries(item).some(([key, value]) => key.startsWith('due_') && value)) return false
+  if (item.due_window_start || item.due_window_end) return true
+  let day = item.due_date
+  if (item.due_at) {
+    if (!schedule.scheduled_time) return true
+    const instant = new Date(item.due_at)
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: schedule.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(instant).map((part) => [part.type, part.value]))
+    day = `${parts.year}-${parts.month}-${parts.day}`
+    if (`${parts.hour}:${parts.minute}:${parts.second}` !== schedule.scheduled_time.padEnd(8, ':00') || instant.getMilliseconds()) return true
+  }
+  if (!day || day < schedule.start_date) return true
+  const value = new Date(`${day}T12:00:00Z`)
+  if (schedule.frequency === 'daily') return false
+  if (schedule.frequency === 'weekly') return value.getUTCDay() !== new Date(`${schedule.start_date}T12:00:00Z`).getUTCDay()
+  if (schedule.frequency === 'weekdays') return !schedule.weekdays.includes((value.getUTCDay() + 6) % 7)
+  return value.getUTCDate() !== Math.min(schedule.day_of_month, new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth() + 1, 0)).getUTCDate())
+}
 export function markPayload(record, status = 'completed', requestId = crypto.randomUUID()) {
+  const target = record.outstanding || (record.kind === 'task' && status === 'completed' ? record.completion_target : null)
   return { request_id: requestId, expected_revision: record.revision, status,
-    ...(record.outstanding ? { rule_id: record.outstanding.rule_id, occurrence_date: record.outstanding.occurrence_date } : {}) }
+    ...(target ? { rule_id: target.rule_id, occurrence_date: target.occurrence_date } : {}) }
 }
 export function recurrenceLabel(record) {
   if (record.paused) return 'Paused'
   if (record.outstanding) return `${record.outstanding.overdue ? 'Overdue · ' : 'Due · '}${record.outstanding.occurrence_date}`
   if (record.next_occurrence) return `Next · ${record.next_occurrence.occurrence_date}`
   if (record.schedule) return 'No occurrence due'
-  if (!record.last_completed_at) return 'Not marked yet'
-  const days = Math.floor(Math.max(0, Date.now() - Date.parse(record.last_completed_at)) / 86400000)
-  return days === 0 ? 'Marked today' : `Last marked ${days} ${days === 1 ? 'day' : 'days'} ago`
+  return elapsedLabel(record.last_completed_at)
+}
+export function elapsedLabel(lastMarked, now = Date.now()) {
+  if (!lastMarked) return 'Never marked'
+  const seconds = Math.max(0, (now - Date.parse(lastMarked)) / 1000)
+  const [amount, unit] = seconds >= 86400 ? [Math.floor(seconds / 86400), 'day'] : seconds >= 3600 ? [Math.floor(seconds / 3600), 'hour'] : [Math.floor(seconds / 60), 'minute']
+  return amount === 0 ? 'Last marked just now' : `Last marked ${amount} ${unit}${amount === 1 ? '' : 's'} ago`
 }

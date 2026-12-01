@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { sections, scheduleForm, schedulePayload } from '../utils/dates'
+import { sections, scheduleForm, schedulePayload, scheduleLabel } from '../utils/dates'
 import Icon from './Icon'
 import ScheduleFields from './ScheduleFields'
 import ReminderList from './ReminderList'
 import RecurrenceFields from './RecurrenceFields'
-import { recurrenceLabel } from '../utils/recurrence'
+import PriorityField from './PriorityField'
+import { recurrenceLabel, newScheduleFromDue, dueConflicts } from '../utils/recurrence'
 import './RoutinesPage.css'
 import { organizationDraft } from '../utils/items'
 
@@ -17,6 +18,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
   const [description, setDescription] = useState(item.description || '')
   const initial = initialType ? organizationDraft(item, initialType) : item
   const [type, setType] = useState(initial.type)
+  const [priority, setPriority] = useState(item.priority || 'normal')
   const [section, setSection] = useState(initial.section)
   const [sectionTouched, setSectionTouched] = useState(initial.section !== item.section)
   const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || 'manual')
@@ -24,6 +26,10 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
   const [schedule, setSchedule] = useState(() => scheduleForm(item))
   const [recurrence, setRecurrence] = useState(item.recurrence?.schedule || null)
   const originalRecurrence = useRef(item.recurrence?.schedule || null)
+  const [replaceDue, setReplaceDue] = useState(false)
+  const [forcedConflict, setForcedConflict] = useState(false)
+  const independentDue = item.stored_due || item
+  const dueConflict = Boolean(recurrence && (forcedConflict || dueConflicts(recurrence, independentDue)))
   const [archived, setArchived] = useState(Boolean(item.archived_at))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -54,23 +60,24 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
     try {
       const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(scheduleForm(item))
       const recurrenceChanged = JSON.stringify(recurrence) !== JSON.stringify(originalRecurrence.current)
+      if (dueConflict && !replaceDue) throw new Error('Choose to use the recurrence schedule, or keep this as a one-time task.')
       if (recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) throw new Error('Choose at least one weekday.')
       if (recurrence && type !== 'task') throw new Error('Remove recurrence and save before converting this task to a note.')
       if (recurrence && section === 'cleared') throw new Error('Repeating tasks stay active. Complete their occurrence from the task list.')
       if (type === 'note' && section === 'cleared') throw new Error('Choose an active section for this note. Notes cannot be completed.')
       const typeChanged = type !== item.type
-      const saved = await onSave(item.id, { title: title.trim(), description: description || null, type, ...((sectionTouched || typeChanged) ? { section } : {}),
+      const saved = await onSave(item.id, { title: title.trim(), description: description || null, type, ...(type === 'task' && priority !== (item.priority || 'normal') ? { priority } : {}), ...((sectionTouched || typeChanged) ? { section } : {}),
         ...(typeChanged && section !== 'cleared' && !sectionModeTouched ? { section_mode: 'manual' }
           : (sectionModeTouched || (sectionTouched && section !== 'cleared')) ? { section_mode: sectionMode } : {}),
-        expected_revision: editingRevision.current, archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
+        expected_revision: editingRevision.current, archived, ...(scheduleChanged && !recurrence && !originalRecurrence.current ? schedulePayload(schedule) : {}) })
       editingRevision.current = saved.revision
-      if (recurrenceChanged) {
+      if (recurrenceChanged || (recurrence && replaceDue)) {
         try {
-          const result = await api.setTaskRecurrence(item.id, { expected_revision: saved.revision, schedule: recurrence })
+          const result = await api.setTaskRecurrence(item.id, { expected_revision: saved.revision, schedule: recurrence, replace_existing_due: replaceDue })
           editingRevision.current = result.revision
           originalRecurrence.current = recurrence
           onRecurrenceSaved?.(await api.item(item.id))
-        } catch (failure) { throw new Error(`Item details saved, but recurrence could not be saved: ${failure.message}`, { cause: failure }) }
+        } catch (failure) { if (failure.code === 'due_conflict') setForcedConflict(true); throw new Error(`Item details saved, but recurrence could not be saved: ${failure.message}`, { cause: failure }) }
       }
       onClose()
     } catch (error) { setError(error.message) }
@@ -79,7 +86,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
 
   async function remove() {
     if (submitting.current) return
-    if (!window.confirm('Delete this item and its reminders? Original capture text will be kept.')) return
+    if (!window.confirm('Delete this item, its reminders and any recurrence history? Original capture text will be kept.')) return
     submitting.current = true; setBusy(true); setError('')
     try { await onDelete(item.id); onClose() }
     catch (error) { setError(error.message) }
@@ -99,8 +106,9 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
           {type === 'task' && sectionMode === 'manual' && <small>Manually placed · <button type="button" className="text-button" onClick={() => {
             setSectionMode('automatic'); setSectionModeTouched(true); formRef.current.dataset.dirty = 'true'
           }}>Reset to automatic</button></small>}
-          <ScheduleFields value={schedule} onChange={setSchedule} />
-          {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} />{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
+          {recurrence || item.recurrence?.schedule ? <p className="field-hint">{recurrence ? 'Occurrence deadlines come from the repeat schedule below, not a separate parent deadline.' : 'Removing recurrence leaves this task without a deadline. You can add a new deadline afterward.'}</p> : <ScheduleFields value={schedule} onChange={setSchedule} />}
+          {type === 'task' && <PriorityField value={priority} onChange={setPriority} />}
+          {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} initialSchedule={newScheduleFromDue(independentDue)} />{dueConflict && <label className="checkbox-label"><input type="checkbox" required checked={replaceDue} onChange={(event) => setReplaceDue(event.target.checked)} />Use recurrence instead of the one-time deadline{scheduleLabel(independentDue) ? ` (${scheduleLabel(independentDue)})` : ''}.</label>}{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
           <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>
           {error && <p role="alert" className="inline-error">{error}</p>}
           <div className="form-actions"><button className="text-button danger" type="button" onClick={remove}>Delete item</button><button className="button secondary" type="button" onClick={close}>Cancel</button><button className="button primary" type="submit" disabled={!title.trim() || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : 'Save changes'}<Icon name="check" size={15} /></button></div>

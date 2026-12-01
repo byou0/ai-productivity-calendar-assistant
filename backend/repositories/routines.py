@@ -1,6 +1,6 @@
 """Transactional recurrence storage. Occurrences never create task copies."""
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from backend.database import get_connection
 from backend import recurrence
 from backend.recurrence_schemas import Schedule
-from backend.services.records import RecordConflict, RecordNotFound
+from backend.services.records import RecordConflict, RecordNotFound, DueConflict
 
 
 def initialize(conn):
@@ -44,6 +44,8 @@ def initialize(conn):
         conn.execute('ALTER TABLE recurrence_marks ADD COLUMN deleted_at TEXT')
     for column in ('routine_id', 'item_id'):
         conn.execute(f'CREATE INDEX IF NOT EXISTS idx_recurrence_history_{column} ON recurrence_marks({column},marked_at)')
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_task_cleared_marks ON recurrence_marks(status,deleted_at,marked_at DESC,id) WHERE item_id IS NOT NULL")
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_cleared_items ON items(section,archived_at,created_at DESC,id)')
 
 
 def parent(conn, kind, ident):
@@ -119,7 +121,14 @@ def update(kind, ident, data, connection=None):
         else:
             if row['completed_at']:
                 raise RecordConflict('Reopen the task before changing its recurrence.')
-            version(conn, kind, ident, data.schedule, stamp)
+            active = conn.execute('SELECT * FROM recurrence_rules WHERE item_id=? AND valid_until IS NULL', (ident,)).fetchone()
+            if not active and data.schedule is None:
+                return describe(conn, kind, ident)
+            if data.schedule and not recurrence.due_matches(data.schedule, row) and not data.replace_existing_due:
+                raise DueConflict('The existing deadline conflicts with this recurrence. Explicitly choose to replace the independent deadline, or keep the task one-time.')
+            if data.schedule is None or not active or Schedule.model_validate_json(active['schedule']) != data.schedule:
+                version(conn, kind, ident, data.schedule, stamp)
+            conn.execute('UPDATE items SET due_date=NULL,due_at=NULL,due_window_start=NULL,due_window_end=NULL,due_text=NULL WHERE id=?', (ident,))
             conn.execute('UPDATE items SET revision=?,updated_at=? WHERE id=?', (uuid4().hex, stamp, ident))
         return describe(conn, kind, ident)
 
@@ -138,9 +147,9 @@ def history(conn, kind, ident, lower, upper):
         schedule = Schedule.model_validate_json(rule['schedule'])
         for day in recurrence.dates(schedule, lower, upper):
             instant = recurrence.occurrence(schedule, day)
-            if instant < datetime.fromisoformat(rule['valid_from']) or (rule['valid_until'] and instant >= datetime.fromisoformat(rule['valid_until'])):
-                continue
             mark = indexed.get((rule['id'], day.isoformat()))
+            if not mark and (instant < datetime.fromisoformat(rule['valid_from']) or (rule['valid_until'] and instant >= datetime.fromisoformat(rule['valid_until']))):
+                continue
             local_today = current.astimezone(ZoneInfo(schedule.timezone)).date()
             passed = instant < current if schedule.scheduled_time else day < local_today
             rows.append({'id': mark['id'] if mark else None, 'rule_id': rule['id'], 'occurrence_date': day.isoformat(),
@@ -163,13 +172,17 @@ def describe(conn, kind, ident):
     next_occurrence = None
     if schedule and not row.get('completed_at') and not row.get('archived_at'):
         today = current.astimezone(ZoneInfo(schedule.timezone)).date()
-        for day in recurrence.dates(schedule, max(today, schedule.start_date), max(today, schedule.start_date) + timedelta(days=7)):
+        marked_dates = {row[0] for row in conn.execute('SELECT occurrence_date FROM recurrence_marks WHERE rule_id=? AND deleted_at IS NULL AND occurrence_date>=?', (active['id'], today.isoformat()))}
+        start = max(today, schedule.start_date)
+        # Search only far enough to pass the finite set of already marked dates.
+        end = date.fromordinal(min(date.max.toordinal(), start.toordinal() + 32 * (len(marked_dates) + 1)))
+        for day in recurrence.dates(schedule, start, end):
             instant = recurrence.occurrence(schedule, day)
-            if instant > current and instant >= datetime.fromisoformat(active['valid_from']):
-                next_occurrence = {'occurrence_date': day.isoformat(), 'scheduled_at': instant.isoformat() if schedule.scheduled_time else None}
+            if instant > current and instant >= datetime.fromisoformat(active['valid_from']) and day.isoformat() not in marked_dates:
+                next_occurrence = {'rule_id': active['id'], 'occurrence_date': day.isoformat(), 'scheduled_at': instant.isoformat() if schedule.scheduled_time else None}
                 break
-        # At most seven days to find the latest candidate, regardless of age.
-        for day in reversed(list(recurrence.dates(schedule, today - timedelta(days=7), today))):
+        # A bounded window also covers a full month without shifting the anchor.
+        for day in reversed(list(recurrence.dates(schedule, today - timedelta(days=32), today))):
             instant = recurrence.occurrence(schedule, day)
             if instant > current or instant < datetime.fromisoformat(active['valid_from']):
                 continue
@@ -185,6 +198,7 @@ def describe(conn, kind, ident):
             'schedule': (json.loads(row['schedule']) if kind == 'routine' and row['schedule'] else schedule.model_dump(mode='json') if schedule else None),
             'last_completed_at': last, 'elapsed_seconds': max(0, (current - datetime.fromisoformat(last)).total_seconds()) if last else None,
             'outstanding': outstanding, 'next_occurrence': next_occurrence,
+            'completion_target': outstanding or (next_occurrence if kind == 'task' else None),
             'show_in_overview': bool(row.get('show_in_overview', 0))}
 
 
@@ -202,7 +216,7 @@ def mark(kind, ident, data, connection=None):
             raise RecordConflict('This record changed. Reload before marking.')
         view = describe(conn, kind, ident)
         if data.rule_id:
-            outstanding = view['outstanding']
+            outstanding = view['outstanding'] or (view['next_occurrence'] if kind == 'task' and data.status == 'completed' else None)
             if not outstanding or outstanding['rule_id'] != data.rule_id or outstanding['occurrence_date'] != data.occurrence_date.isoformat():
                 # A repeated click with a different request ID is also harmless.
                 old = conn.execute(f'SELECT * FROM recurrence_marks WHERE {column}=? AND rule_id=? AND occurrence_date=?', (ident, data.rule_id, data.occurrence_date.isoformat())).fetchone()

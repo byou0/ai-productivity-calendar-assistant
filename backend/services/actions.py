@@ -207,11 +207,18 @@ def finalize_workspace(turn):
         connection.execute('BEGIN IMMEDIATE')
         state = current_turn(connection, turn)
         if state['plan_locked']:
-            return {'actions': [action_block(row) for row in action_rows(connection, turn['id'])]}
+            return {'actions': [action_block(row) for row in action_rows(connection, turn['id']) if row['status'] != 'planned']}
         rows = [row for row in action_rows(connection, turn['id']) if row['attempt'] == turn['attempt']]
         # Unfinished proposals from an interrupted earlier planning attempt never execute.
         connection.execute("DELETE FROM agent_actions WHERE turn_id=? AND attempt<>? AND status='planned'", (turn['id'], turn['attempt']))
         if not rows:
+            return {'actions': []}
+        unresolved = connection.execute("SELECT 1 FROM agent_interactions WHERE turn_id=? AND kind='clarification' AND status='pending' LIMIT 1", (turn['id'],)).fetchone()
+        if unresolved and any(row['operation'] == 'create_routine' or (row['operation'] == 'create_item' and json.loads(row['arguments']).get('item', {}).get('recurrence_schedule')) for row in rows):
+            # Incomplete recurrence must not silently become a saved passive habit.
+            # Keep unexecuted proposals for audit, hidden from successful results.
+            # The clarification's known intent resumes in a fresh answer turn.
+            connection.execute('UPDATE chat_turns SET plan_locked=1 WHERE id=?', (turn['id'],))
             return {'actions': []}
         affected = set()
         for row in rows:
@@ -471,7 +478,7 @@ def blocks(turn, connection=None):
     for source in resolved:
         actions.extend(action_block(row) for row in action_rows(connection, source['turn_id']) if row['status'] != 'planned')
     interactions = [interaction_block(row) for row in connection.execute('''SELECT * FROM agent_interactions WHERE conversation_id=?
-        AND (turn_id=? OR resolved_by=? OR turn_id IN (SELECT turn_id FROM agent_interactions WHERE resolved_by=?)) ORDER BY created_at''',
+        AND (turn_id=? OR (kind='confirmation' AND (resolved_by=? OR turn_id IN (SELECT turn_id FROM agent_interactions WHERE resolved_by=?)))) ORDER BY created_at''',
         (turn['conversation_id'], turn['id'], turn['user_message_id'], turn['user_message_id']))]
     unique = {block['action_id']: block for block in actions}
     return list(unique.values()) + interactions

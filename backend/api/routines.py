@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from backend.database import get_connection
 from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction, MarkEdit
 from backend.repositories import routines
-from backend.services.records import RecordConflict, RecordNotFound
+from backend.services.records import RecordConflict, RecordNotFound, DueConflict
 
 router = APIRouter(tags=['routines'])
 
@@ -17,6 +17,8 @@ def call(function, *args):
         return function(*args)
     except RecordNotFound as exc:
         raise HTTPException(404, str(exc)) from None
+    except DueConflict as exc:
+        raise HTTPException(409, {'code': 'due_conflict', 'message': str(exc)}) from None
     except RecordConflict as exc:
         raise HTTPException(409, str(exc)) from None
 

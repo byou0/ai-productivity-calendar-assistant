@@ -1,6 +1,31 @@
 """Pure local-calendar recurrence calculations shared by routines and tasks."""
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
+from calendar import monthrange
+
+DUE_FIELDS = ('due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text')
+
+
+def due_matches(schedule, fields):
+    """An existing independent deadline may be consumed only if compatible."""
+    from datetime import date
+    if not any(fields.get(key) for key in DUE_FIELDS):
+        return True
+    if fields.get('due_window_start') or fields.get('due_window_end'):
+        return False
+    try:
+        if fields.get('due_at'):
+            value = fields['due_at']
+            instant = value if isinstance(value, datetime) else datetime.fromisoformat(value.replace('Z', '+00:00'))
+            day = instant.astimezone(ZoneInfo(schedule.timezone)).date()
+            return bool(schedule.scheduled_time and scheduled_on(schedule, day) and occurrence(schedule, day) == instant.astimezone(timezone.utc))
+        if fields.get('due_date'):
+            value = fields['due_date']
+            day = value if isinstance(value, date) else date.fromisoformat(value)
+            return scheduled_on(schedule, day)
+    except (ValueError, TypeError):
+        return False
+    return False
 
 
 def now():
@@ -14,6 +39,8 @@ def scheduled_on(schedule, day):
         return True
     if schedule.frequency == 'weekly':
         return day.weekday() == schedule.start_date.weekday()
+    if schedule.frequency == 'monthly':
+        return day.day == min(schedule.day_of_month, monthrange(day.year, day.month)[1])
     return day.weekday() in schedule.weekdays
 
 
@@ -34,4 +61,6 @@ def dates(schedule, lower, upper):
     while day <= upper:
         if scheduled_on(schedule, day):
             yield day
+        if day == upper:
+            return
         day += timedelta(days=1)

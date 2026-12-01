@@ -10,9 +10,10 @@ from backend.organization import organization_context
 
 class Schedule(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    frequency: Literal['daily', 'weekly', 'weekdays']
+    frequency: Literal['daily', 'weekly', 'weekdays', 'monthly']
     start_date: date
     weekdays: list[int] = Field(default_factory=list, max_length=7)
+    day_of_month: int | None = Field(default=None, ge=1, le=31, strict=True)
     scheduled_time: time | None = None
     timezone: str = Field(default_factory=lambda: organization_context()[2].key)
 
@@ -27,6 +28,10 @@ class Schedule(BaseModel):
 
     @model_validator(mode='after')
     def valid_rule(self):
+        if self.frequency == 'monthly' and self.day_of_month is None:
+            raise ValueError('Monthly recurrence requires a selected day of the month.')
+        if self.frequency != 'monthly' and self.day_of_month is not None:
+            raise ValueError('Only monthly recurrence accepts a day of the month.')
         if any(isinstance(day, bool) or day < 0 or day > 6 for day in self.weekdays):
             raise ValueError('Weekdays use Monday=0 through Sunday=6.')
         if len(set(self.weekdays)) != len(self.weekdays):
@@ -78,6 +83,7 @@ class TaskSchedule(BaseModel):
     model_config = ConfigDict(extra='forbid')
     expected_revision: str
     schedule: Schedule | None
+    replace_existing_due: bool = False
 
 
 class OccurrenceAction(BaseModel):

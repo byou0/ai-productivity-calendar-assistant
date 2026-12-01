@@ -25,6 +25,9 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     now = datetime.now(timezone.utc).isoformat()
     fields = item.model_dump(mode="json")
     fields.pop('recurrence_schedule', None)
+    if item.recurrence_schedule:
+        from backend.recurrence import DUE_FIELDS
+        fields.update({key: None for key in DUE_FIELDS})
     fields.update(
         completed_at=now if item.section == "cleared" else None,
         created_at=now, updated_at=now, capture_id=capture_id, revision=uuid4().hex,
@@ -97,6 +100,9 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
         existing = dict(row)
         changes = update.model_dump(exclude_unset=True, mode="json")
         recurring = connection.execute('SELECT id FROM recurrence_rules WHERE item_id=? AND valid_until IS NULL', (item_id,)).fetchone()
+        if recurring and any(key.startswith('due_') and value is not None for key, value in changes.items()):
+            from backend.services.records import RecordConflict
+            raise RecordConflict('Recurrence controls the task deadline. Edit its recurrence schedule instead of setting an independent due date.')
         if recurring and (changes.get('completed') is True or changes.get('section') == 'cleared' or changes.get('type') == 'note'):
             from backend.services.records import RecordConflict
             raise RecordConflict('This task repeats. Complete its current occurrence in the task view, or remove recurrence before completing the parent or converting it to a note.')
@@ -110,7 +116,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
         completed = changes.pop("completed", None)
         if changes.get('section_mode') == 'manual' and 'section' not in changes and not existing['completed_at']:
             # Pin the section the user sees, which may differ from the persisted base.
-            changes['section'] = project(existing, timezone_name)['section']
+            changes['section'] = project(existing, timezone_name, connection=connection)['section']
         values = {key: existing[key] for key in ItemCreate.model_fields if key != 'recurrence_schedule'}
         values.update(changes)
         if completed is True:
@@ -131,7 +137,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
             if changes['section'] != 'cleared' and 'section_mode' not in changes:
                 fields['section_mode'] = 'manual'
         if existing["section"] != "cleared" and validated.section == "cleared":
-            fields["previous_section"] = task_return_section(project(existing, timezone_name))
+            fields["previous_section"] = task_return_section(project(existing, timezone_name, connection=connection))
         elif existing["section"] in TASK_SECTIONS and validated.section == "inbox":
             # Keep the last organized group even if an item is temporarily moved to Inbox.
             fields["previous_section"] = existing["section"]
@@ -181,7 +187,7 @@ def get_item(item_id: int, timezone_name=None) -> dict | None:
         row = connection.execute(
             "SELECT * FROM items WHERE id = ?", (item_id,)
         ).fetchone()
-        return project(row, timezone_name) if row is not None else None
+        return project(row, timezone_name, connection=connection) if row is not None else None
     finally:
         connection.close()
 

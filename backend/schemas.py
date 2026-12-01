@@ -8,6 +8,7 @@ from backend.recurrence_schemas import Schedule
 
 
 ItemType = Literal["task", "note"]
+TaskPriority = Literal['low', 'normal', 'high', 'urgent']
 ItemSection = Literal["inbox", "in_focus", "on_horizon", "cleared"]
 
 
@@ -65,6 +66,7 @@ class ItemCreate(DueFields):
     section: ItemSection = "inbox"
     section_mode: Literal['automatic', 'manual'] | None = None
     recurrence_schedule: Schedule | None = None
+    priority: TaskPriority = 'normal'
 
     @field_validator("title")
     @classmethod
@@ -76,6 +78,10 @@ class ItemCreate(DueFields):
 
     @model_validator(mode="after")
     def validate_section(self):
+        if self.recurrence_schedule:
+            from backend.recurrence import due_matches
+            if not due_matches(self.recurrence_schedule, self.model_dump(mode='json')):
+                raise ValueError('The independent deadline conflicts with recurrence. Choose the recurrence schedule or keep a one-time task.')
         if self.recurrence_schedule and (self.type != 'task' or self.section == 'cleared'):
             raise ValueError('Only active tasks can be created with recurrence.')
         if self.type == "note" and self.section == "cleared":
@@ -84,6 +90,7 @@ class ItemCreate(DueFields):
 
 
 class ItemRead(ItemCreate):
+    stored_due: dict | None = None
     recurrence: dict | None = None
     section_mode: Literal['automatic', 'manual']
     stored_section: ItemSection | None = None
@@ -109,11 +116,12 @@ class ItemUpdate(DueFields):
     archived: bool | None = None
     completed: bool | None = None
     expected_revision: str | None = None
+    priority: TaskPriority | None = None
 
     @model_validator(mode="after")
     def validate_changes(self):
         # None is an omission default, but cannot explicitly clear required fields.
-        for field in ("title", "type", "section", "section_mode", "archived", "completed"):
+        for field in ("title", "type", "section", "section_mode", "archived", "completed", "priority"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         if self.title is not None:
@@ -123,6 +131,33 @@ class ItemUpdate(DueFields):
         if self.completed is False and self.section == "cleared":
             raise ValueError("A reopened task cannot be in cleared")
         return self
+
+
+class CompletedOccurrenceRead(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str
+    entry_kind: Literal['recurring_occurrence']
+    parent_item_id: int
+    mark_id: str
+    title: str
+    description: str | None
+    type: Literal['task']
+    section: Literal['cleared']
+    priority: TaskPriority
+    occurrence_date: date
+    scheduled_at: datetime | None
+    timezone: str
+    completed_at: datetime
+    created_at: datetime
+    archived_at: None = None
+
+
+class ClearedPage(BaseModel):
+    records: list[ItemRead | CompletedOccurrenceRead]
+    has_more: bool
+    limit: int
+    offset: int
+    completed_this_week: int
 
 
 class CaptureCreate(BaseModel):

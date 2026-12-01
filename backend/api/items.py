@@ -1,11 +1,11 @@
 """HTTP endpoints for item creation and retrieval."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from backend.organization import project
 
 from backend.repositories import items as item_repository
-from backend.schemas import ItemCreate, ItemRead, ItemUpdate, ItemSection, ItemType
+from backend.schemas import ItemCreate, ItemRead, ItemUpdate, ItemSection, ItemType, ClearedPage
 from backend.api.mutations import manual
 from contextlib import closing
 from backend.database import get_connection
@@ -38,6 +38,14 @@ def create_item_endpoint(item: ItemCreate, timezone=Depends(item_timezone)):
 def list_items_endpoint(section: ItemSection | None = None, type: ItemType | None = None,
                         archived: bool = False, timezone=Depends(item_timezone)):
     return with_recurrence(item_repository.list_items(section=section, item_type=type, archived=archived, timezone_name=timezone))
+
+
+@router.get('/cleared', response_model=ClearedPage)
+def cleared_endpoint(query: str | None = Query(default=None, max_length=200), type: ItemType | None = None,
+                     limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=5000),
+                     timezone=Depends(item_timezone)):
+    from backend.repositories import cleared
+    return cleared.page(query, type, limit, offset, timezone)
 
 
 @router.get("/{item_id}", response_model=ItemRead)

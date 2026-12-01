@@ -36,6 +36,10 @@ def execute(conn, operation, args, action_id):
     ident = args.get('routine_id') if resource_kind == 'routine' else args.get('item_id')
     before_state = state(conn, resource_kind, ident) if ident else None
     before = routines.describe(conn, 'routine' if resource_kind == 'routine' else 'task', ident) if ident else None
+    before_item = None
+    if resource_kind == 'item' and before_state:
+        from backend.organization import project
+        before_item = project(before_state['parent'], connection=conn)
     if before and before['revision'] != args['expected_revision']:
         raise RecordConflict('The routine/task changed. Retrieve it before trying again.')
     if operation == 'create_routine':
@@ -46,7 +50,8 @@ def execute(conn, operation, args, action_id):
             'expected_revision': args['expected_revision'], **{change['field']: change['value'] for change in args['changes']}}), conn)
     elif operation == 'set_task_recurrence':
         after = routines.update('task', ident, TaskSchedule.model_validate({
-            'expected_revision': args['expected_revision'], 'schedule': args['schedule']}), conn)
+            'expected_revision': args['expected_revision'], 'schedule': args['schedule'],
+            'replace_existing_due': args.get('replace_existing_due', False)}), conn)
     else:
         routines.mark('routine' if resource_kind == 'routine' else 'task', ident,
             OccurrenceAction.model_validate({'request_id': 'agent-' + action_id, 'expected_revision': args['expected_revision'],
@@ -55,8 +60,8 @@ def execute(conn, operation, args, action_id):
     if resource_kind == 'item':
         from backend.organization import project
         if before:
-            before = {**project(before_state['parent']), 'recurrence': before}
-        after = {**project(snapshot(conn, 'item', ident)), 'recurrence': after}
+            before = {**before_item, 'recurrence': before}
+        after = {**project(snapshot(conn, 'item', ident), connection=conn), 'recurrence': after}
     return {'resource_id': ident, 'before': before, 'after': after,
             'recurrence_before': before_state, 'recurrence_after': state(conn, resource_kind, ident),
             'summary': f"{operation.replace('_', ' ').capitalize()}: {after['title']}"}
@@ -74,6 +79,10 @@ def reverse(conn, action):
     resource_kind = kind(action['operation'])
     ident = result['resource_id']
     before, after = result['recurrence_before'], deepcopy(result['recurrence_after'])
+    if resource_kind == 'item':
+        # Journals written before the additive priority column used implicit Normal.
+        # Explicit later priority edits still conflict through revisions/state.
+        after['parent'].setdefault('priority', 'normal')
     if action['undo_expected_revision']:
         after['parent']['revision'] = action['undo_expected_revision']
     current = state(conn, resource_kind, ident)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import RecurrenceFields from './RecurrenceFields'
-import { localDay, markPayload, recurrenceLabel } from '../utils/recurrence'
+import { localDay, markPayload, recurrenceLabel, elapsedLabel } from '../utils/recurrence'
 import './RoutinesPage.css'
 
 function RoutineEditor({ routine, onClose, onSaved }) {
@@ -78,7 +78,7 @@ function History({ routine, onClose, onChanged }) {
   </dialog>
 }
 
-export default function RoutinesPage({ initialTarget, onTargetHandled } = {}) {
+export default function RoutinesPage({ initialTarget, onTargetHandled, showCreateButton = true } = {}) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -88,6 +88,11 @@ export default function RoutinesPage({ initialTarget, onTargetHandled } = {}) {
   const lock = useRef(false)
   const requests = useRef(new Map())
   const loadVersion = useRef(0)
+  useEffect(() => {
+    const create = () => setEditor({})
+    window.addEventListener('dehaze:new-routine', create)
+    return () => window.removeEventListener('dehaze:new-routine', create)
+  }, [])
   async function refresh(signal) {
     const version = ++loadVersion.current
     try {
@@ -134,17 +139,17 @@ export default function RoutinesPage({ initialTarget, onTargetHandled } = {}) {
     finally { lock.current = false; setBusyId(null) }
   }
   return <section className="routines-page" aria-label="Routines">
-    <div className="routine-toolbar"><p className="muted">A rhythm to return to, or simply something to mark.</p><button className="button primary" onClick={() => setEditor({})}>New routine</button></div>
+    {showCreateButton && <div className="routine-toolbar"><button className="button primary" onClick={() => setEditor({})}>New routine</button></div>}
     {error && <div role="alert" className="inline-error">{error} <button className="text-button" onClick={() => refresh().then(() => setError('')).catch((failure) => setError(failure.message))}>Refresh routines</button></div>}
     <p role="status">{notice}</p>
     {!rows ? <p role="status">{error ? 'Routines could not be loaded.' : 'Loading routines…'}</p> : !rows.length ? <div className="section-box empty-section">No routines yet. Create a schedule, or track an activity without a deadline.</div> : <div className="routine-grid">{rows.map((row) => <article className="section-box routine-card" key={row.id} aria-busy={busyId === row.id}>
-      <div className="routine-card-top"><span className="eyebrow">{row.paused ? 'PAUSED' : row.schedule ? 'SCHEDULED' : 'AS NEEDED'}</span><button className="text-button routine-pin" aria-pressed={row.show_in_overview} disabled={busyId !== null} onClick={() => act(row, 'overview')}>{row.show_in_overview ? 'In Overview' : 'Show on Overview'}</button></div>
+      <div className="routine-card-top"><span className="eyebrow">{row.paused ? 'PAUSED' : row.schedule ? 'SCHEDULED' : 'AS NEEDED'}</span><label className="routine-overview-control"><input type="checkbox" checked={row.show_in_overview} disabled={busyId !== null} onChange={() => act(row, 'overview')} aria-label={`Show ${row.title} on Overview`} />Overview</label></div>
       <h2>{row.title}</h2>{row.description && <p>{row.description}</p>}
-      {row.schedule && <p className="routine-cadence">{row.schedule.frequency === 'weekdays' ? row.schedule.weekdays.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).join(' · ') : row.schedule.frequency === 'weekly' ? 'Weekly' : 'Daily'}{row.schedule.scheduled_time ? ` · ${row.schedule.scheduled_time.slice(0, 5)} (${row.schedule.timezone})` : ' · No set time'}</p>}
-      <p className={row.outstanding?.overdue ? 'routine-state routine-overdue' : 'routine-state'}>{recurrenceLabel(row)}</p>
-      <div className="routine-actions"><button className="button primary" disabled={busyId !== null || row.paused || Boolean(row.schedule && !row.outstanding)} onClick={() => act(row, 'completed')}>{!row.schedule ? 'Mark done now' : 'Complete occurrence'}</button>
+      {row.schedule && <p className="routine-cadence">{row.schedule.frequency === 'monthly' ? `Monthly · Day ${row.schedule.day_of_month}` : row.schedule.frequency === 'weekdays' ? row.schedule.weekdays.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).join(' · ') : row.schedule.frequency === 'weekly' ? 'Weekly' : 'Daily'}{row.schedule.scheduled_time ? ` · ${row.schedule.scheduled_time.slice(0, 5)} (${row.schedule.timezone})` : ' · No set time'}</p>}
+      <p className={row.outstanding?.overdue ? 'routine-state routine-overdue' : 'routine-state'}>{row.schedule ? recurrenceLabel(row) : elapsedLabel(row.last_completed_at)}</p>
+      <div className="routine-actions"><button className="button primary" disabled={busyId !== null || row.paused || Boolean(row.schedule && !row.outstanding)} onClick={() => act(row, 'completed')}>{!row.schedule ? 'Mark done now' : 'Complete'}</button>
         {row.schedule && <button className="button secondary" disabled={busyId !== null || !row.outstanding || row.paused} onClick={() => act(row, 'skipped')}>Skip</button>}
-        <button className="text-button" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button" onClick={() => setHistory(row)}>History</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button>
+        <button className="text-button" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="text-button" onClick={() => setHistory(row)}>History</button><details className="routine-more"><summary aria-label={`More actions for ${row.title}`} title="More actions">⋯</summary><div><button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button></div></details>
       </div>
     </article>)}</div>}
     {editor && <RoutineEditor routine={editor.id ? editor : null} onClose={() => setEditor(null)} onSaved={refresh} />}

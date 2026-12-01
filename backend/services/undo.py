@@ -112,6 +112,8 @@ def _restore(connection, kind, snapshot, insert=False):
     fields = {key: value for key, value in snapshot.items() if key in columns}
     if kind == 'item':
         fields['section'] = snapshot.get('stored_section') or snapshot['section']
+        if snapshot.get('stored_due') is not None:
+            fields.update(snapshot['stored_due'])
     fields['revision'] = uuid4().hex
     fields['updated_at'] = now()
     if insert:

@@ -8,16 +8,17 @@ import RoutinesPreview from './components/RoutinesPreview'
 import { markPayload } from './utils/recurrence'
 import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
+import ClearedList from './components/ClearedList'
 import ItemEditor from './components/ItemEditor'
 import OverviewCalendar from './components/OverviewCalendar'
 import Icon from './components/Icon'
 import { localDateKey, sections } from './utils/dates'
-import { completionPatch, filterWorkspaceItems, itemsInSection, sortItems, sortFocus, completedThisWeek, mergeItemResults } from './utils/items'
+import { completionPatch, filterWorkspaceItems, itemsInSection, sortItems, sortFocus, mergeItemResults } from './utils/items'
 import { writeChatState } from './utils/chat'
 import './App.css'
 
 const pages = {
-  routines: { title: 'Routines', subtitle: 'Small rhythms, steady progress. Mark what you do and return when it matters.' },
+  routines: { title: 'Routines', subtitle: 'Scheduled and as-needed activities.' },
   section: { title: 'Your workspace', subtitle: 'Tasks and notes, together in their saved section.' },
   chat: { title: 'AI Chat', subtitle: 'Work through an idea. Pick up where you left off.' },
   overview: { title: 'Overview', subtitle: 'Your priorities, thoughts, and upcoming deadlines.' },
@@ -159,6 +160,14 @@ export default function App() {
     setSelectedId(item.id)
   }
 
+  async function openClearedItem(item) {
+    if (item.entry_kind !== 'recurring_occurrence') { openItem(item); return }
+    try {
+      const parent = await api.item(item.parent_item_id)
+      upsert(parent); openItem(parent)
+    } catch (failure) { setError(failure.message) }
+  }
+
   async function saveEditor(id, body) {
     const saved = await updateItem(id, body)
     setNotice({ message: `Saved ${saved.type}: ${saved.title} in ${saved.archived_at ? 'Archive' : sections[saved.section]}.`, itemId: saved.id })
@@ -193,8 +202,9 @@ export default function App() {
     setBusyIds((current) => new Set(current).add(item.id)); setError('')
     try {
       if (item.recurrence?.schedule && !item.completed_at) {
-        if (!item.recurrence.outstanding) throw new Error('No occurrence is due. Open the task to see its next scheduled date.')
-        await api.markTask(item.id, markPayload(item.recurrence, 'completed', `complete:${item.recurrence.outstanding.rule_id}:${item.recurrence.outstanding.occurrence_date}`))
+        const target = item.recurrence.completion_target || item.recurrence.outstanding
+        if (!target) throw new Error('No occurrence is available. Open the task to check its schedule.')
+        await api.markTask(item.id, markPayload(item.recurrence, 'completed', `complete:${target.rule_id}:${target.occurrence_date}`))
         upsert(await api.item(item.id))
         setNotice({ message: 'Occurrence completed. This repeating task stays active.' })
       } else await updateItem(item.id, completionPatch(item, retainedCompletions))
@@ -238,7 +248,8 @@ export default function App() {
   const filteredTasks = filterWorkspaceItems(visible, taskFilter, retainedCompletions, typeFilter)
   const taskItems = taskFilter === 'in_focus' ? sortFocus(filteredTasks, new Date(), retainedCompletions) : filteredTasks
   const sectionItems = taskItems
-  const completedCount = completedThisWeek(items)
+  const clearedView = <ClearedList key={`cleared:${query}:${typeFilter}`} query={query} type={typeFilter}
+    refreshKey={`${retry}:${itemChanges.current}`} listProps={{ ...listProps, onSelect: openClearedItem }} />
   function renderTypeFilter() {
     return <label className="item-type-filter">Show<select value={typeFilter} onChange={(event) => {
       const type = event.target.value
@@ -278,7 +289,7 @@ export default function App() {
     <div className="app-main">
       <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right">{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
       <main className={`workspace-content ${page === 'chat' ? 'workspace-chat' : ''}`}>
-        <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}</div>
+        <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
         <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         </div>
@@ -298,13 +309,13 @@ export default function App() {
                   setTaskFilter(id)
                   window.location.hash = workspaceHash('tasks', id, typeFilter)
                 }
-              }}>{label}</button>)}</div>{renderTypeFilter()}{taskFilter === 'cleared' && <div className="progress-summary"><strong>{completedCount} completed this week</strong><p>A little progress, one task at a time. Week starts Monday.</p></div>}<ItemList {...listProps} title={taskFilter === 'all' ? 'Active items' : sections[taskFilter]} subtitle="Move things as your priorities change." items={taskItems} showSection emptyText={query ? 'No matching items.' : 'No items in this view yet.'} /></div>}
-          {page === 'section' && <div className="list-page">{renderTypeFilter()}<ItemList {...listProps} title={sections[taskFilter] || 'Items'} subtitle="Tasks and notes in this section." items={sectionItems} showSection emptyText={query ? 'No matching items.' : 'No items in this section yet.'} /></div>}
+              }}>{label}</button>)}</div>{renderTypeFilter()}{taskFilter === 'cleared' ? clearedView : <ItemList {...listProps} title={taskFilter === 'all' ? 'Active items' : sections[taskFilter]} subtitle="Move things as your priorities change." items={taskItems} showSection emptyText={query ? 'No matching items.' : 'No items in this view yet.'} />}</div>}
+          {page === 'section' && <div className="list-page">{renderTypeFilter()}{taskFilter === 'cleared' ? clearedView : <ItemList {...listProps} title={sections[taskFilter] || 'Items'} subtitle="Tasks and notes in this section." items={sectionItems} showSection emptyText={query ? 'No matching items.' : 'No items in this section yet.'} />}</div>}
           {page === 'archive' && <div className="list-page"><ItemList {...listProps} title="Your archive" subtitle="Open an item and uncheck Keep in Archive to restore it." icon="archive" items={archive} showSection emptyText={query ? 'No matching archived items.' : 'Useful notes and past intentions can live here.'} /></div>}
         </>}
         </div>
         {page === 'calendar' && <CalendarPage initialDay={day} initialTarget={calendarTarget} onTargetHandled={setCalendarTarget} />}
-        {page === 'routines' && <RoutinesPage initialTarget={routineTarget} onTargetHandled={setRoutineTarget} />}
+        {page === 'routines' && <RoutinesPage initialTarget={routineTarget} onTargetHandled={setRoutineTarget} showCreateButton={false} />}
       </main>
     </div>
     {selected && <ItemEditor key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onRecurrenceSaved={upsert} onDelete={deleteItem} />}

@@ -32,6 +32,45 @@ is deleted. Restart the backend after updating code to apply startup upgrades.
 
 ## Schedule
 
+### Task deadlines and Cleared
+
+For recurring tasks, `due_date`/`due_at` in item responses are projections of
+`recurrence.completion_target`: the latest outstanding occurrence, otherwise
+the next unmarked occurrence. Date-only schedules remain dates; timed schedules
+remain instants in the configured timezone. Organization and bounded item searches
+use that same projection before filtering or pagination. Manual placement still wins.
+
+New recurring tasks may supply a compatible one-time deadline, which is consumed
+when saving recurrence. Contradictory creation payloads are rejected. Converting
+an existing dated task requires a compatible schedule or explicit resolution:
+`PUT /items/{id}/recurrence` accepts `replace_existing_due: true` alongside
+`expected_revision` and `schedule`. A conflict otherwise returns HTTP 409 with
+`detail.code: due_conflict`. Active recurring tasks reject independent non-null
+deadline PATCHes; change the recurrence instead. Removing recurrence leaves the
+ordinary task undated; a new deadline can then be set explicitly.
+
+Legacy parent deadlines are not rewritten on reads. Active recurrence takes
+precedence, and the read-only `stored_due` property exposes the old values for
+editor conflict resolution and accurate Undo. Saving or removing recurrence
+clears independent deadline fields without changing historical rules or marks.
+An unchanged recurrence rule retains its existing ID and anchor.
+
+`GET /items/cleared` merges ordinary completed items with completed task marks,
+using the existing history rather than creating items. It accepts `query`, `type`,
+`timezone`, `limit` (1–100, default 50), and `offset` (0–5000), returning `records`,
+`has_more`, `limit`, `offset`, and `completed_this_week`. Ordinary creation ordering
+is retained; occurrence rows use their actual completion timestamp. The summary
+uses the user's Monday-start calendar week. Skipped/deleted marks and archived
+parents are excluded from the list. Narrow searches can reach older history.
+
+Occurrence rows have stable `occurrence:<mark_id>` identities and reference the
+current parent title/priority plus the original rule's scheduled date/time and
+actual completion timestamp. They offer View task rather than parent Reopen,
+Archive or Delete actions. Existing journaled occurrence Undo removes the row;
+manual history corrections are reflected on refresh. Recurrence edits do not
+rewrite historical scheduled dates. Explicit parent deletion still cascades
+history, as before.
+
 ```json
 {
   "frequency": "weekdays",
@@ -43,12 +82,17 @@ is deleted. Restart the backend after updating code to apply startup upgrades.
 ```
 
 Frequencies: `daily`, `weekly` (weekday of start_date), `weekdays`
-(Monday=0 through Sunday=6). Time is optional. Timezone defaults to the existing
+(Monday=0 through Sunday=6), and `monthly` with required `day_of_month` (1–31).
+Monthly rules use the selected day or a short month's final day, retaining the
+original anchor. For example, day 31 gives January 31, February 28/29, March 31
+and April 30. Late completion never shifts subsequent occurrences. This rule is
+stored in the existing versioned schedule JSON; old daily/weekly rules need no
+backfill. Time is optional. Timezone defaults to the existing
 organization timezone. Date-only occurrences remain dates, overdue after their
 local day ends. Timed occurrences become overdue after the scheduled instant.
 DST gaps move forward by the offset change; repeated times use the first instant.
 
-Only the latest elapsed occurrence is actionable. Completing or skipping it
+For routines, only the latest elapsed occurrence is actionable. Completing or skipping it
 does not complete earlier misses or resurface them as a backlog. History derives
 unmarked elapsed occurrences as `missed`; future/current date-only occurrences
 are `scheduled`. Reads do not write. This is a projection of scheduled history,
@@ -57,6 +101,14 @@ not an event log asserting when the application observed a miss.
 Initial rules may start in the past. Replacement/resumed rules become effective
 at the edit instant, so they do not create retroactive occurrences during pauses.
 Existing history remains available. Passive elapsed time uses stored UTC marks.
+
+Recurring tasks expose one `completion_target`: the latest outstanding occurrence
+first, otherwise the next unmarked future occurrence. That future occurrence may
+be completed early, one explicitly identified rule/date per request. `marked_at`
+stores the actual completion instant; `occurrence_date` retains the scheduled day.
+The next-date search skips completed future dates without shifting the anchor.
+Early marks remain in history even if their rule is later replaced. Skip still
+requires an outstanding occurrence; early completion does not apply to routines.
 
 ## Endpoints
 
@@ -76,6 +128,11 @@ An occurrence action supplies `request_id`, `expected_revision`, `rule_id`,
 target from the parent's `outstanding` field. Passive marks omit rule/date and
 support completion only. PATCH supports omitted-versus-null semantics; null
 schedule makes a routine passive. Paused routines cannot be marked.
+
+For task completion, use the authoritative `completion_target` instead. Never
+substitute a future date while an outstanding occurrence exists. The backend
+rejects dates beyond the next eligible occurrence, and duplicate requests for an
+already marked date return its existing receipt rather than completing another.
 
 Missing records return 404, invalid schemas/ranges 422, stale revisions or
 non-actionable occurrences 409. Write transactions reserve the SQLite writer
@@ -108,6 +165,18 @@ Read tools: `find_routines` (bounded literal query), `get_routine`, and
 Ambiguous targets use the existing persisted clarification flow with candidate
 routine IDs/revisions, selectable suggestions and free-text answers.
 
+Clarification interactions belong to their original assistant turn. Resolving one
+updates that historical question; it is not appended to the successful answer.
+Conversation reads also correct older envelopes that copied clarifications into
+another turn, preserving raw messages/audit records and confirmation behavior.
+
+Recurring obligations normally become tasks; habits/practices become scheduled
+routines. Passive routines require an explicitly unscheduled tracking intent.
+Essential missing schedule information is clarified before creation, including
+the monthly anchor day. Pending clarification defers new routine/recurring-task
+creation plans, with no successful action card. The saved intent resumes in the
+answer turn; passive routines are not incomplete-schedule placeholders.
+
 Write tools: `create_routine`, `update_routine` (including pause/resume and Overview
 visibility), `mark_routine` (complete/skip or passive mark), `set_task_recurrence`,
 and `mark_task_occurrence`. New task creation can include `recurrence_schedule`.
@@ -136,3 +205,17 @@ contract; AI submission/action deduplication uses the existing durable journal.
 
 Calendar and notification delivery are independent. No PostgreSQL migration is
 included. History date ranges for passive marks use UTC dates.
+
+## Manual task priority
+
+`POST /items` and `PATCH /items/{id}` accept `priority`: `low`, `normal`, `high`
+or `urgent`. Omitted creation priority defaults to `normal`; omitted PATCH
+priority preserves the saved value. Invalid/null values are rejected. Startup
+adds the constrained SQLite column without modifying existing IDs, revisions,
+timestamps or content; existing records receive Normal.
+
+Manual task creation/editing exposes the same four levels. Non-Normal task cards
+show a restrained badge; notes and Normal tasks add no priority badge. Priority
+does not affect sorting, categories, recurrence, reminders or scheduling. It is
+not advertised as an AI write parameter; AI mutations preserve it, and legacy
+Undo snapshots treat an absent priority as the former implicit Normal default.
