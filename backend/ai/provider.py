@@ -12,7 +12,7 @@ from openai import OpenAI, APIConnectionError, APIStatusError, APITimeoutError, 
 from backend.ai import read_tools, write_tools, usage, context
 from hashlib import sha256
 from backend.ai.instructions import INSTRUCTIONS
-from backend.ai import calendar_tools
+from backend.ai import calendar_tools, proposals
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +38,7 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     current = datetime.now(utc_timezone.utc)
     local = current.astimezone(ZoneInfo(timezone))
     runtime = f"User timezone: {timezone}. Server now UTC: {current.isoformat()}. Local now: {local.isoformat()}. Message originally received at: {received_at}. Historical tool results are past snapshots; re-read for current facts."
-    policy_message = {'role': 'developer', 'content': INSTRUCTIONS + ('\n' + context.MODEL_CONVENTIONS if context.enabled() else '')}
+    policy_message = {'role': 'developer', 'content': INSTRUCTIONS + '\n' + proposals.CLASSIFICATION + ('\n' + context.MODEL_CONVENTIONS if context.enabled() else '')}
     clock_message = {'role': 'developer', 'content': runtime}
     inputs = [policy_message, *history, clock_message]
     # Preserve the original conversation budget: moving policy from instructions
@@ -48,6 +48,7 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     definitions = read_tools.tool_definitions() + (write_tools.definitions() if getattr(execute_tool, 'write_enabled', False) else [])
     if getattr(execute_tool, 'write_enabled', False):
         definitions += calendar_tools.definitions()
+        definitions += proposals.definitions()
     cache_key = 'dehaze-' + sha256((model + INSTRUCTIONS + context.dumps(definitions)).encode()).hexdigest()[:24]
     deadline = monotonic() + 120
     calls_seen, result_chars = set(), 0
@@ -72,7 +73,7 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                         f" remaining tool calls: {read_tools.MAX_CALLS - len(calls_seen)}.")
                 response = usage.request(client, "planning", round_index + 1,
                     model=model, input=inputs, prompt_cache_key=cache_key,
-                    store=False, max_output_tokens=2000, timeout=min(45.0, remaining),
+                    store=False, max_output_tokens=6000, timeout=min(45.0, remaining),
                     **model_options, **options,
                 )
                 if response.status != "completed":
@@ -99,7 +100,8 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                     raise ProviderFailure("tool_limit", "The tool budget was reached. Your message and recorded action outcomes are saved. Retry this reply in the same conversation; completed actions will not repeat.")
                 inputs.extend(item.model_dump(mode="json", exclude_none=True) for item in response.output)
                 for call in calls:
-                    if call.call_id in calls_seen or len(call.arguments) > 8000:
+                    argument_limit = 60000 if call.name == 'propose_creation_batch' else 8000
+                    if call.call_id in calls_seen or len(call.arguments) > argument_limit:
                         raise ProviderFailure("invalid_tool_call", "The AI returned an invalid or repeated tool call. Your message is saved; you can retry it.")
                     calls_seen.add(call.call_id)
                     result = execute_tool(call)

@@ -2,7 +2,7 @@
 
 import json
 import os
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -105,7 +105,7 @@ def context(turn):
                 'retry_policy': 'Recorded successful actions must not be repeated; plan is locked after execution. Resolve pending interactions rather than recreating actions.'}
 
 
-def stage(turn, operation, arguments):
+def stage(turn, operation, arguments, *, connection=None, prepared=None):
     model = write_tools.MODELS.get(operation) or calendar_tools.WRITES[operation]
     try:
         parsed = model.model_validate_json(arguments)
@@ -116,7 +116,7 @@ def stage(turn, operation, arguments):
     if operation == 'resolve_interaction':
         return resolve(turn, parsed)
     try:
-        payload = calendar_tools.prepare(operation, parsed) if operation in calendar_tools.WRITES else parsed.model_dump(mode='json')
+        payload = prepared if prepared is not None else calendar_tools.prepare(operation, parsed) if operation in calendar_tools.WRITES else parsed.model_dump(mode='json')
     except CalendarFailure as failure:
         return {'ok': False, 'error': {'code': failure.code, 'message': failure.message, 'retryable': failure.retryable}}
     except ValueError:
@@ -128,8 +128,10 @@ def stage(turn, operation, arguments):
             ReminderUpdate.model_validate(write_tools.changes_dict(parsed.changes))
     except (ValidationError, ValueError):
         return error('invalid_arguments', 'Use unique, supported field assignments with valid values. No action executed.')
-    with closing(get_connection()) as connection, connection:
-        connection.execute('BEGIN IMMEDIATE')
+    supplied = connection is not None
+    with (nullcontext(connection) if supplied else closing(get_connection())) as connection, (nullcontext() if supplied else connection):
+        if not supplied:
+            connection.execute('BEGIN IMMEDIATE')
         state = current_turn(connection, turn)
         previous = connection.execute('SELECT * FROM agent_actions WHERE turn_id=? AND action_key=?', (turn['id'], parsed.action_key)).fetchone()
         if state['plan_locked']:
@@ -185,11 +187,13 @@ def stage(turn, operation, arguments):
 
 def preview(row, timezone_name='UTC'):
     args = json.loads(row['arguments'])
-    title = args.get('item', {}).get('title') or args.get('routine', {}).get('title') or args.get('_target_title')
+    title = args.get('item', {}).get('title') or args.get('routine', {}).get('title') or args.get('event', {}).get('title') or args.get('_target_title')
     target = args.get('routine_id') or args.get('item_id') or args.get('reminder_id') or args.get('event_id')
     from backend.services.notification_actions import offer
     reminder_offer = offer(row, timezone_name)
     return {'action_id': row['id'], 'operation': row['operation'], 'target_id': target,
+            'creation_batch': bool(args.get('_creation_batch')),
+            'possible_duplicates': args.get('_duplicate_titles', []),
             **({'reminder_offer': reminder_offer} if reminder_offer else {}),
             'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_')}}
 
@@ -278,6 +282,23 @@ def validate_targets(connection, args, updated=None):
 
 
 def execute_rows(connection, source_turn, rows):
+    atomic = bool(rows) and all(json.loads(row['arguments']).get('_creation_batch') for row in rows)
+    if not atomic:
+        return _execute_rows(connection, source_turn, rows)
+    connection.execute('SAVEPOINT local_creation_batch')
+    results = _execute_rows(connection, source_turn, rows)
+    if any(result.get('status') == 'failed' for result in results):
+        connection.execute('ROLLBACK TO local_creation_batch')
+        results = []
+        for row in rows:
+            result = {'error': {'code': 'batch_rolled_back', 'message': 'A local batch operation failed. All local creations were rolled back; no Calendar writes were dispatched.'}, 'summary': 'Batch not applied'}
+            connection.execute("UPDATE agent_actions SET status='failed',result=? WHERE id=?", (json.dumps(result), row['id']))
+            results.append(action_block({**row, 'status': 'failed', 'result': json.dumps(result)}))
+    connection.execute('RELEASE local_creation_batch')
+    return results
+
+
+def _execute_rows(connection, source_turn, rows):
     results, updated = [], {}
     for row in rows:
         args = json.loads(row['arguments'])
@@ -434,10 +455,20 @@ def resolve(turn, args):
                 return error('confirmation_required', 'Use Confirm/Cancel, or reply explicitly yes or no to the single pending confirmation.')
             rows = [dict(connection.execute('SELECT * FROM agent_actions WHERE id=?', (identifier,)).fetchone()) for identifier in payload['action_ids']]
             if args.decision == 'confirm':
+                connection.execute('SAVEPOINT confirmation_choices')
+                if selection and selection.get('creation_choices'):
+                    from backend.services.creation_batches import apply_choices
+                    failure = apply_choices(connection, rows, selection['creation_choices'])
+                    if failure:
+                        connection.execute('ROLLBACK TO confirmation_choices'); connection.execute('RELEASE confirmation_choices')
+                        return failure
+                    rows = [dict(connection.execute('SELECT * FROM agent_actions WHERE id=?', (action['id'],)).fetchone()) for action in rows]
+                    rows = [action for action in rows if action['status'] != 'cancelled']
                 try:
                     for action in rows:
                         validate_targets(connection, json.loads(action['arguments']))
                 except records.RecordConflict:
+                    connection.execute('ROLLBACK TO confirmation_choices'); connection.execute('RELEASE confirmation_choices')
                     connection.execute("UPDATE agent_interactions SET status='expired' WHERE id=?", (row['id'],))
                     for action in rows:
                         connection.execute("UPDATE agent_actions SET status='cancelled' WHERE id=? AND status='pending_confirmation'", (action['id'],))
@@ -455,7 +486,9 @@ def resolve(turn, args):
                     try:
                         apply_choices(connection, rows, [ConfirmReminder.model_validate(choice) for choice in selection['reminder_choices']], source['timezone'])
                     except (ValidationError, records.RecordConflict):
+                        connection.execute('ROLLBACK TO confirmation_choices'); connection.execute('RELEASE confirmation_choices')
                         return error('invalid_reminder', 'Review the reminder settings on the fixed confirmation.')
+                connection.execute('RELEASE confirmation_choices')
                 results = execute_rows(connection, source, rows)
             else:
                 for action in rows:

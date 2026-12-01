@@ -197,7 +197,7 @@ def claim_submission(conversation_id, submission):
         require_conversation(connection, conversation_id)
         expire_turns(connection, conversation_id)
         recover_responses(connection, conversation_id)
-        selection = json.dumps({'interaction_id': str(submission.interaction_id), 'control_id': str(submission.control_id), **({'reminder_choices': [choice.model_dump(mode='json') for choice in submission.reminder_choices]} if submission.reminder_choices else {})}) if submission.interaction_id else None
+        selection = json.dumps({'interaction_id': str(submission.interaction_id), 'control_id': str(submission.control_id), **({'creation_choices': [choice.model_dump(mode='json') for choice in submission.creation_choices]} if submission.creation_choices else {}), **({'reminder_choices': [choice.model_dump(mode='json') for choice in submission.reminder_choices]} if submission.reminder_choices else {})}) if submission.interaction_id else None
         existing = connection.execute(
             "SELECT * FROM chat_turns WHERE conversation_id = ? AND client_message_id = ?",
             (conversation_id, str(submission.client_message_id)),
@@ -225,7 +225,7 @@ def insert_submission(connection, conversation_id, submission):
     turn_id, user_id, assistant_id = (str(uuid4()) for _ in range(3))
     timestamp = now()
     lease = (datetime.now(timezone.utc) + timedelta(seconds=LEASE_SECONDS)).isoformat()
-    selection = json.dumps({'interaction_id': str(submission.interaction_id), 'control_id': str(submission.control_id), **({'reminder_choices': [choice.model_dump(mode='json') for choice in submission.reminder_choices]} if submission.reminder_choices else {})}) if submission.interaction_id else None
+    selection = json.dumps({'interaction_id': str(submission.interaction_id), 'control_id': str(submission.control_id), **({'creation_choices': [choice.model_dump(mode='json') for choice in submission.creation_choices]} if submission.creation_choices else {}), **({'reminder_choices': [choice.model_dump(mode='json') for choice in submission.reminder_choices]} if submission.reminder_choices else {})}) if submission.interaction_id else None
     connection.execute('''INSERT INTO chat_turns (id,conversation_id,client_message_id,user_message_id,
         assistant_message_id,timezone,source,status,lease_expires_at,created_at,selection_json)
         VALUES (?,?,?,?,?,?,?,'processing',?,?,?)''',
