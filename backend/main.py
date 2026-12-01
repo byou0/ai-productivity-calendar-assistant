@@ -9,6 +9,7 @@ from backend.api.captures import router as captures_router
 from backend.api.reminders import router as reminders_router
 from backend.api.chat import router as chat_router
 from backend.api.calendar import router as calendar_router
+from backend.api.routines import router as routines_router
 from backend.services.calendar_errors import CalendarFailure
 from fastapi.responses import JSONResponse
 from backend.services.calendar_logging import install as install_calendar_log_filter
@@ -27,6 +28,7 @@ app.include_router(captures_router)
 app.include_router(reminders_router)
 app.include_router(chat_router)
 app.include_router(calendar_router)
+app.include_router(routines_router)
 
 
 @app.middleware('http')

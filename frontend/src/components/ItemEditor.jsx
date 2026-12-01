@@ -4,9 +4,12 @@ import { sections, scheduleForm, schedulePayload } from '../utils/dates'
 import Icon from './Icon'
 import ScheduleFields from './ScheduleFields'
 import ReminderList from './ReminderList'
+import RecurrenceFields from './RecurrenceFields'
+import { recurrenceLabel } from '../utils/recurrence'
+import './RoutinesPage.css'
 import { organizationDraft } from '../utils/items'
 
-export default function ItemEditor({ item, initialType, onClose, onSave, onDelete }) {
+export default function ItemEditor({ item, initialType, onClose, onSave, onRecurrenceSaved, onDelete }) {
   const dialog = useRef(null)
   const editingRevision = useRef(item.revision)
   const submitting = useRef(false)
@@ -19,6 +22,8 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onDelet
   const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || 'manual')
   const [sectionModeTouched, setSectionModeTouched] = useState(false)
   const [schedule, setSchedule] = useState(() => scheduleForm(item))
+  const [recurrence, setRecurrence] = useState(item.recurrence?.schedule || null)
+  const originalRecurrence = useRef(item.recurrence?.schedule || null)
   const [archived, setArchived] = useState(Boolean(item.archived_at))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,12 +53,25 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onDelet
     submitting.current = true; setBusy(true); setError('')
     try {
       const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(scheduleForm(item))
+      const recurrenceChanged = JSON.stringify(recurrence) !== JSON.stringify(originalRecurrence.current)
+      if (recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) throw new Error('Choose at least one weekday.')
+      if (recurrence && type !== 'task') throw new Error('Remove recurrence and save before converting this task to a note.')
+      if (recurrence && section === 'cleared') throw new Error('Repeating tasks stay active. Complete their occurrence from the task list.')
       if (type === 'note' && section === 'cleared') throw new Error('Choose an active section for this note. Notes cannot be completed.')
       const typeChanged = type !== item.type
-      await onSave(item.id, { title: title.trim(), description: description || null, type, ...((sectionTouched || typeChanged) ? { section } : {}),
+      const saved = await onSave(item.id, { title: title.trim(), description: description || null, type, ...((sectionTouched || typeChanged) ? { section } : {}),
         ...(typeChanged && section !== 'cleared' && !sectionModeTouched ? { section_mode: 'manual' }
           : (sectionModeTouched || (sectionTouched && section !== 'cleared')) ? { section_mode: sectionMode } : {}),
         expected_revision: editingRevision.current, archived, ...(scheduleChanged ? schedulePayload(schedule) : {}) })
+      editingRevision.current = saved.revision
+      if (recurrenceChanged) {
+        try {
+          const result = await api.setTaskRecurrence(item.id, { expected_revision: saved.revision, schedule: recurrence })
+          editingRevision.current = result.revision
+          originalRecurrence.current = recurrence
+          onRecurrenceSaved?.(await api.item(item.id))
+        } catch (failure) { throw new Error(`Item details saved, but recurrence could not be saved: ${failure.message}`, { cause: failure }) }
+      }
       onClose()
     } catch (error) { setError(error.message) }
     finally { submitting.current = false; setBusy(false) }
@@ -82,6 +100,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onDelet
             setSectionMode('automatic'); setSectionModeTouched(true); formRef.current.dataset.dirty = 'true'
           }}>Reset to automatic</button></small>}
           <ScheduleFields value={schedule} onChange={setSchedule} />
+          {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} />{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
           <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>
           {error && <p role="alert" className="inline-error">{error}</p>}
           <div className="form-actions"><button className="text-button danger" type="button" onClick={remove}>Delete item</button><button className="button secondary" type="button" onClick={close}>Cancel</button><button className="button primary" type="submit" disabled={!title.trim() || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : 'Save changes'}<Icon name="check" size={15} /></button></div>

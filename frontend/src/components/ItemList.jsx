@@ -2,13 +2,16 @@ import { useState } from 'react'
 import Icon from './Icon'
 import { deadlineState } from '../utils/items'
 import { scheduleLabel, sections } from '../utils/dates'
+import { recurrenceLabel } from '../utils/recurrence'
 
 export function ItemRow({ item, onSelect, onToggle, busy, showSection = false, onProcess, onDiscuss }) {
-  const due = scheduleLabel(item)
+  // A completed occurrence must not keep showing the parent's old deadline as overdue.
+  const due = item.recurrence?.schedule ? null : scheduleLabel(item)
   const urgency = deadlineState(item)
   return <div className={`item-row ${item.completed_at ? 'is-complete' : ''}`}>
-    {item.type === 'task' ? <button className={`task-check ${item.completed_at ? 'checked' : ''}`} disabled={busy} aria-busy={busy || undefined} onClick={() => onToggle(item)} aria-label={`${item.completed_at ? 'Reopen' : 'Complete'} ${item.title}`} aria-pressed={Boolean(item.completed_at)}>{item.completed_at && <Icon name="check" size={13} />}</button> : <span className="note-mark"><Icon name="note" size={17} /></span>}
+    {item.type === 'task' ? <button className={`task-check ${item.completed_at ? 'checked' : ''}`} disabled={busy || Boolean(item.recurrence?.schedule && !item.recurrence.outstanding && !item.completed_at)} aria-busy={busy || undefined} onClick={() => onToggle(item)} aria-label={`${item.completed_at ? 'Reopen' : 'Complete'} ${item.title}`} aria-pressed={Boolean(item.completed_at)}>{item.completed_at && <Icon name="check" size={13} />}</button> : <span className="note-mark"><Icon name="note" size={17} /></span>}
     <button className="item-body" disabled={busy} onClick={() => onSelect(item)}><span className="item-title">{item.title}</span>{item.description && <span className="item-description">{item.description}</span>}<span className="item-meta">{due && <span className={urgency ? `deadline-badge ${urgency.toLowerCase()}` : ''}><Icon name="clock" size={12} />{urgency && `${urgency}: `}{due}</span>}{showSection && <span className="section-tag">{sections[item.section]}</span>}{item.type === 'note' && <span>Note</span>}</span></button>
+    {item.recurrence?.schedule && <small className="recurrence-status">Repeats · {recurrenceLabel(item.recurrence)}</small>}
     {item.section === 'inbox' && onProcess && <div className="inbox-actions">
       {item.type !== 'task' && <button className="text-button" disabled={busy} onClick={() => onProcess(item, 'task')}>Make task</button>}
       <button className="text-button" disabled={busy} onClick={() => onProcess(item, 'note')}>Keep as note</button>

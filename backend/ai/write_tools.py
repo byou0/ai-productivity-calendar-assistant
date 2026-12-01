@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from backend.schemas import ItemCreate, ScheduledReminderCreate
 from backend.ai.context import compact_schema
+from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, Schedule
+from datetime import date
 
 
 class StrictModel(BaseModel):
@@ -81,6 +83,7 @@ class Clarification(StrictModel):
     missing_fields: list[str] = Field(min_length=1, max_length=12)
     candidate_item_ids: list[int] = Field(max_length=25)
     candidate_reminder_ids: list[int] = Field(max_length=25)
+    candidate_routine_ids: list[int] = Field(default_factory=list, max_length=25)
     suggestions: list[str] = Field(max_length=5)
 
 
@@ -89,13 +92,64 @@ class Resolve(StrictModel):
     decision: Literal['confirm', 'cancel', 'answer']
     selected_item_id: int | None
     selected_reminder_id: int | None
+    selected_routine_id: int | None = None
+
+
+class CreateRoutine(Action):
+    routine: RoutineCreate
+
+
+class RoutineTarget(Action):
+    routine_id: int = Field(gt=0, strict=True)
+    expected_revision: str = Field(min_length=1, max_length=80)
+
+
+class RoutineChange(StrictModel):
+    field: Literal['title', 'description', 'schedule', 'paused', 'show_in_overview']
+    value: str | bool | Schedule | None
+
+
+class UpdateRoutine(RoutineTarget):
+    changes: list[RoutineChange] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode='after')
+    def valid_changes(self):
+        if len({change.field for change in self.changes}) != len(self.changes):
+            raise ValueError('Duplicate routine changes.')
+        RoutineUpdate.model_validate({'expected_revision': self.expected_revision,
+            **{change.field: change.value for change in self.changes}})
+        return self
+
+
+class MarkRoutine(RoutineTarget):
+    rule_id: str | None
+    occurrence_date: date | None
+    status: Literal['completed', 'skipped']
+
+
+class TaskRecurrence(ItemTarget):
+    schedule: Schedule | None
+
+
+class MarkTask(ItemTarget):
+    rule_id: str
+    occurrence_date: date
+    status: Literal['completed', 'skipped']
 
 
 MODELS = {'create_item': CreateItem, 'update_item': UpdateItem, 'delete_item': ItemTarget,
+          'create_routine': CreateRoutine, 'update_routine': UpdateRoutine,
+          'mark_routine': MarkRoutine, 'set_task_recurrence': TaskRecurrence,
+          'mark_task_occurrence': MarkTask,
           'create_reminder': CreateReminder, 'update_reminder': UpdateReminder,
           'delete_reminder': ReminderTarget, 'request_clarification': Clarification,
           'resolve_interaction': Resolve}
 DESCRIPTIONS = {
+    'create_routine': 'Propose a scheduled habit or passive activity. routine.schedule=null tracks elapsed time without due dates. Daily, weekly (weekday of start_date), or weekdays (Monday=0) schedules use local dates, optional time and the user timezone. A repeated habit is not an independent reminder notification. Resolve clear weekdays without asking optional time questions; do not invent notification times. One persistent routine, no task copies.',
+    'update_routine': 'Edit a retrieved routine or pause/resume it using typed changes and the retrieved expected_revision. Omit unchanged fields; a schedule change with value=null explicitly makes it passive. Resolve similar names using find_routines; clarify if multiple plausible matches. Never guess IDs.',
+    'mark_routine': 'Record a completion or skip using the exact current outstanding.rule_id and occurrence_date returned by get_routine/find_routines. For a passive mark both are null and status=completed. No arbitrary backdating, no completing all missed occurrences. Reuse a stable action_key for retries.',
+    'set_task_recurrence': 'Add/change/remove recurrence on a retrieved existing task using its actual revision. schedule=null stops recurrence without deleting the task/history. Use get_task_recurrence for current occurrence state. No duplicate task copies.',
+    'mark_task_occurrence': 'Complete or skip the exact outstanding occurrence returned by current item.recurrence or get_task_recurrence. A fresh find_items/get_item with recurrence metadata is sufficient; do not re-read it unnecessarily. Keeps the recurring parent active. Do not use update_item completed=true for recurring tasks. Clarify genuinely ambiguous identity, not routine completion itself.',
     'create_item': 'Propose creating a task/note. Choose a contextual base section: unresolved ideas inbox; urgent work in_focus; later plans on_horizon; only completed tasks cleared. Backend automatically places organized dated tasks using its upcoming window. Set section_origin=explicit only for an intentional user placement, not your recommendation; recommendations use inferred/default and remain automatic. Do not invent urgency or deadlines. Include consequential assumptions/provenance. action_key is stable within this request. Proposals are NOT yet persisted items: backend executes the whole plan after planning finishes.',
     'update_item': 'Propose editing a previously retrieved item using its actual revision. A fresh unambiguous find_items result already supplies the ID and revision; do not repeat it with get_item. Typed field assignments preserve omitted fields; null clears nullable fields. Clear conflicting schedule precision fields explicitly. Include a newly inferred base section only when deadline/urgency changes; section_mode=manual is protected. Change section_mode only on explicit user request: automatic releases the placement override; manual keeps it. Such requests use section_origin=explicit. Lifecycle uses completed/archived booleans. No mutation occurs until backend finalizes the whole plan.',
     'delete_item': 'Propose deletion of a retrieved item and its attached reminders. Backend ALWAYS requires fixed-target confirmation. Never say deleted on a planned/pending result.',

@@ -24,6 +24,7 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     """Insert using the caller's transaction, allowing atomic Quick Capture."""
     now = datetime.now(timezone.utc).isoformat()
     fields = item.model_dump(mode="json")
+    fields.pop('recurrence_schedule', None)
     fields.update(
         completed_at=now if item.section == "cleared" else None,
         created_at=now, updated_at=now, capture_id=capture_id, revision=uuid4().hex,
@@ -36,6 +37,9 @@ def insert_item(connection, item: ItemCreate, capture_id: int | None = None) -> 
     cursor = connection.execute(
         f"INSERT INTO items ({columns}) VALUES ({placeholders})", tuple(fields.values())
     )
+    if item.recurrence_schedule:
+        from backend.repositories.routines import version
+        version(connection, 'task', cursor.lastrowid, item.recurrence_schedule, now)
     return dict(connection.execute(
         "SELECT * FROM items WHERE id = ?", (cursor.lastrowid,)
     ).fetchone())
@@ -92,6 +96,10 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
             return None
         existing = dict(row)
         changes = update.model_dump(exclude_unset=True, mode="json")
+        recurring = connection.execute('SELECT id FROM recurrence_rules WHERE item_id=? AND valid_until IS NULL', (item_id,)).fetchone()
+        if recurring and (changes.get('completed') is True or changes.get('section') == 'cleared' or changes.get('type') == 'note'):
+            from backend.services.records import RecordConflict
+            raise RecordConflict('This task repeats. Complete its current occurrence in the task view, or remove recurrence before completing the parent or converting it to a note.')
         expected = changes.pop("expected_revision", None)
         if expected is not None and expected != existing["revision"]:
             from backend.services.records import RecordConflict
@@ -103,7 +111,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
         if changes.get('section_mode') == 'manual' and 'section' not in changes and not existing['completed_at']:
             # Pin the section the user sees, which may differ from the persisted base.
             changes['section'] = project(existing, timezone_name)['section']
-        values = {key: existing[key] for key in ItemCreate.model_fields}
+        values = {key: existing[key] for key in ItemCreate.model_fields if key != 'recurrence_schedule'}
         values.update(changes)
         if completed is True:
             values["section"] = "cleared"
@@ -116,6 +124,7 @@ def update_item(item_id: int, update: ItemUpdate, connection=None, timezone_name
             (existing["completed_at"] or now) if validated.section == "cleared" else None
         )
         fields = validated.model_dump(mode="json")
+        fields.pop('recurrence_schedule', None)
         fields.update(completed_at=completed_at, updated_at=now, revision=uuid4().hex)
         if "section" in changes:
             fields["section_origin"] = "explicit"

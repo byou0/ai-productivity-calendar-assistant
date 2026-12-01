@@ -3,17 +3,21 @@ import { api } from './api/client'
 import Sidebar from './components/Sidebar'
 import ChatPage from './components/ChatPage'
 import CalendarPage from './components/CalendarPage'
+import RoutinesPage from './components/RoutinesPage'
+import RoutinesPreview from './components/RoutinesPreview'
+import { markPayload } from './utils/recurrence'
 import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
 import ItemEditor from './components/ItemEditor'
 import OverviewCalendar from './components/OverviewCalendar'
 import Icon from './components/Icon'
 import { localDateKey, sections } from './utils/dates'
-import { completionPatch, filterWorkspaceItems, itemsInSection, sortItems, sortFocus, completedThisWeek } from './utils/items'
+import { completionPatch, filterWorkspaceItems, itemsInSection, sortItems, sortFocus, completedThisWeek, mergeItemResults } from './utils/items'
 import { writeChatState } from './utils/chat'
 import './App.css'
 
 const pages = {
+  routines: { title: 'Routines', subtitle: 'Small rhythms, steady progress. Mark what you do and return when it matters.' },
   section: { title: 'Your workspace', subtitle: 'Tasks and notes, together in their saved section.' },
   chat: { title: 'AI Chat', subtitle: 'Work through an idea. Pick up where you left off.' },
   overview: { title: 'Overview', subtitle: 'Your priorities, thoughts, and upcoming deadlines.' },
@@ -57,6 +61,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(null)
   const [editorType, setEditorType] = useState(null)
   const [calendarTarget, setCalendarTarget] = useState(null)
+  const [routineTarget, setRoutineTarget] = useState(null)
   const [busyIds, setBusyIds] = useState(new Set())
   const [day, setDay] = useState(localDateKey)
   const [notice, setNotice] = useState(null)
@@ -84,12 +89,7 @@ export default function App() {
         })
         setLoadErrors(failures)
         if (results.some((result) => result.status === 'fulfilled')) {
-          setItems((current) => {
-            // Fresh records win if an item moved between active and Archive while one read failed.
-            const retained = current.filter((item) => results[item.archived_at ? 1 : 0].status === 'rejected')
-            const fresh = results.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
-            return sortItems([...new Map([...retained, ...fresh].map((item) => [item.id, item])).values()])
-          })
+          setItems((current) => mergeItemResults(current, results))
           setReady(true)
         }
         setLoading(false)
@@ -141,6 +141,7 @@ export default function App() {
   }
 
   async function editActionResource(block) {
+    if (block.resource_kind === 'routine') { setRoutineTarget(block.resource_id); navigate('routines'); return }
     if (block.resource_kind === 'calendar_event') { openCalendar(block.after); return }
     const id = block.resource_kind === 'reminder' ? block.after.item_id : block.resource_id
     const fresh = await api.item(id)
@@ -148,6 +149,7 @@ export default function App() {
   }
 
   function agentDataChanged(change) {
+    window.dispatchEvent(new Event('dehaze:routines-changed'))
     setRetry((value) => value + 1)
     if (change?.calendarChanged) window.dispatchEvent(new Event('dehaze:calendar-changed'))
   }
@@ -189,7 +191,14 @@ export default function App() {
     if (processingItems.current.has(item.id)) return
     processingItems.current.add(item.id)
     setBusyIds((current) => new Set(current).add(item.id)); setError('')
-    try { await updateItem(item.id, completionPatch(item, retainedCompletions)) }
+    try {
+      if (item.recurrence?.schedule && !item.completed_at) {
+        if (!item.recurrence.outstanding) throw new Error('No occurrence is due. Open the task to see its next scheduled date.')
+        await api.markTask(item.id, markPayload(item.recurrence, 'completed', `complete:${item.recurrence.outstanding.rule_id}:${item.recurrence.outstanding.occurrence_date}`))
+        upsert(await api.item(item.id))
+        setNotice({ message: 'Occurrence completed. This repeating task stays active.' })
+      } else await updateItem(item.id, completionPatch(item, retainedCompletions))
+    }
     catch (error) { setError(error.message) }
     finally { processingItems.current.delete(item.id); setBusyIds((current) => { const next = new Set(current); next.delete(item.id); return next }) }
   }
@@ -267,20 +276,20 @@ export default function App() {
   return <div className={`app-shell ${navOpen ? 'nav-open' : ''}`}>
     <Sidebar page={page === 'section' ? 'tasks' : page} onNavigate={navigate} items={items} />
     <div className="app-main">
-      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : 'Calendar'}</strong></div><div className="topbar-right">{!['calendar', 'chat'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
+      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right">{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
       <main className={`workspace-content ${page === 'chat' ? 'workspace-chat' : ''}`}>
         <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}</div>
-        <div hidden={page === 'chat' || page === 'calendar'}>
+        <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         </div>
         <QuickCapturePanel active={['overview', 'tasks', 'inbox'].includes(page)} onCreate={create}
           disabled={!ready || loading} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         <ChatPage active={page === 'chat'} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
-        <div hidden={page === 'chat' || page === 'calendar'}>
+        <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span>{notice.itemId && <button type="button" className="text-button" onClick={() => { const item = items.find((entry) => entry.id === notice.itemId); if (item) openItem(item) }}>Open item</button>}<button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {Object.entries(loadErrors).map(([area, message]) => <div key={area} className="error-banner" role="alert"><div><strong>{area === 'archive' ? 'Archive could not be refreshed.' : 'Active items could not be refreshed.'}</strong><p>{message} {ready ? 'Available items are still shown.' : 'Try again to load this part of your workspace.'}</p></div><button className="button secondary" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>)}
         {loading && !ready ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>
-          {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('section', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('section', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div>}
+          {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('section', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('section', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><div className="overview-side-stack"><RoutinesPreview onOpen={() => navigate('routines')} /><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div></div>}
           {page === 'inbox' && <div className="list-page"><div className="page-callout"><Icon name="inbox" /><p>Choose a type and destination for your thought, or discuss it with AI. Your original capture stays intact.</p></div><ItemList {...listProps} title="Waiting to be worked through" subtitle="No expiry date. No pressure." icon="inbox" tone="blue" items={inbox} emptyText={query ? 'No matching thoughts.' : 'A clear inbox. Capture your next thought above.'} /></div>}
           {page === 'tasks' && <div className="list-page"><div className="filter-tabs" aria-label="Task sections">{[['all', 'All active'], ['in_focus', 'In Focus'], ['on_horizon', 'On the Horizon'], ['cleared', 'Cleared']].map(([id, label]) => <button key={id} aria-pressed={taskFilter === id} className={taskFilter === id ? 'selected' : ''} onClick={() => {
                 if (id !== taskFilter) {
@@ -295,8 +304,9 @@ export default function App() {
         </>}
         </div>
         {page === 'calendar' && <CalendarPage initialDay={day} initialTarget={calendarTarget} onTargetHandled={setCalendarTarget} />}
+        {page === 'routines' && <RoutinesPage initialTarget={routineTarget} onTargetHandled={setRoutineTarget} />}
       </main>
     </div>
-    {selected && <ItemEditor key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onDelete={deleteItem} />}
+    {selected && <ItemEditor key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onRecurrenceSaved={upsert} onDelete={deleteItem} />}
   </div>
 }

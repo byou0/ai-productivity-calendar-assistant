@@ -6,6 +6,7 @@ export default function Sidebar({ page, onNavigate, items }) {
     { id: 'overview', label: 'Overview', icon: 'overview' },
     { id: 'inbox', label: 'Thought Inbox', icon: 'inbox', count: open.filter((item) => item.section === 'inbox').length },
     { id: 'tasks', label: 'Tasks & notes', icon: 'tasks', count: open.length },
+    { id: 'routines', label: 'Routines', icon: 'clock' },
     { id: 'calendar', label: 'Calendar', icon: 'calendar' },
     { id: 'chat', label: 'AI Chat', icon: 'chat' },
     { id: 'archive', label: 'Archive', icon: 'archive' },

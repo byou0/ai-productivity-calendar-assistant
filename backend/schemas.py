@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from backend.recurrence_schemas import Schedule
 
 
 ItemType = Literal["task", "note"]
@@ -63,6 +64,7 @@ class ItemCreate(DueFields):
     type: ItemType = "note"
     section: ItemSection = "inbox"
     section_mode: Literal['automatic', 'manual'] | None = None
+    recurrence_schedule: Schedule | None = None
 
     @field_validator("title")
     @classmethod
@@ -74,12 +76,15 @@ class ItemCreate(DueFields):
 
     @model_validator(mode="after")
     def validate_section(self):
+        if self.recurrence_schedule and (self.type != 'task' or self.section == 'cleared'):
+            raise ValueError('Only active tasks can be created with recurrence.')
         if self.type == "note" and self.section == "cleared":
             raise ValueError("Notes cannot be completed or placed in cleared")
         return validate_schedule(self, "due")
 
 
 class ItemRead(ItemCreate):
+    recurrence: dict | None = None
     section_mode: Literal['automatic', 'manual']
     stored_section: ItemSection | None = None
     revision: str

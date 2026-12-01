@@ -35,6 +35,18 @@ async function request(path, { signal, method = 'GET', body, headers = {}, crede
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  routines: (signal) => request('/routines', { signal }),
+  routine: (id, signal) => request(`/routines/${id}`, { signal }),
+  createRoutine: (body) => request('/routines', { method: 'POST', body }),
+  updateRoutine: (id, body) => request(`/routines/${id}`, { method: 'PATCH', body }),
+  deleteRoutine: (id, revision) => request(`/routines/${id}?expected_revision=${encodeURIComponent(revision)}`, { method: 'DELETE' }),
+  routineHistory: (id, start, end, signal) => request(`/routines/${id}/history?start=${start}&end=${end}`, { signal }),
+  markRoutine: (id, body) => request(`/routines/${id}/occurrences`, { method: 'POST', body }),
+  editRoutineMark: (id, markId, body) => request(`/routines/${id}/marks/${markId}`, { method: 'PATCH', body }),
+  deleteRoutineMark: (id, markId, stamp) => request(`/routines/${id}/marks/${markId}?expected_marked_at=${encodeURIComponent(stamp)}`, { method: 'DELETE' }),
+  taskRecurrence: (id) => request(`/items/${id}/recurrence`),
+  setTaskRecurrence: (id, body) => request(`/items/${id}/recurrence`, { method: 'PUT', body }),
+  markTask: (id, body) => request(`/items/${id}/recurrence/occurrences`, { method: 'POST', body }),
   conversations: (signal) => request('/chat/conversations', { signal }),
   createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
   promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),

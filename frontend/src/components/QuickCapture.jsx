@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import Icon from './Icon'
 import { readChatState, shouldSubmitChatKey, writeChatState } from '../utils/chat'
+import RecurrenceFields from './RecurrenceFields'
 
 export default function QuickCapture({ onCreate, disabled, embedded = false }) {
   const [text, setText] = useState(() => readChatState('manual.text', ''))
   const [taskMode, setTaskMode] = useState(() => readChatState('manual.taskMode', false))
   const [section, setSection] = useState(() => readChatState('manual.section', 'inbox'))
   const [dueDate, setDueDate] = useState(() => readChatState('manual.dueDate', ''))
+  const [recurrence, setRecurrence] = useState(() => readChatState('manual.recurrence', null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -16,7 +18,9 @@ export default function QuickCapture({ onCreate, disabled, embedded = false }) {
     if (!text.trim() || busy || disabled) return
     setBusy(true); setError(''); setMessage('')
     try {
-      await onCreate(text, taskMode ? { section, due_date: dueDate || null } : null)
+      if (taskMode && recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) throw new Error('Choose at least one weekday.')
+      await onCreate(text, taskMode ? { section, due_date: dueDate || null, ...(recurrence ? { recurrence_schedule: recurrence } : {}) } : null)
+      setRecurrence(null); writeChatState('manual.recurrence', null)
       setText(''); setDueDate(''); writeChatState('manual.text', null); writeChatState('manual.dueDate', null)
       setMessage(taskMode ? 'Task added to your workspace.' : 'Thought saved to your inbox.')
     } catch (error) { setError(error.message) }
@@ -35,6 +39,7 @@ export default function QuickCapture({ onCreate, disabled, embedded = false }) {
       }} aria-describedby="capture-keyboard-hint" placeholder={taskMode ? 'What would you like to get done?' : 'A thought, a task, something to come back to…'} required />
       <p id="capture-keyboard-hint" className="capture-keyboard-hint">Enter to save · Shift+Enter for a new line</p>
       {taskMode && <div className="capture-options"><label>Place in<select value={section} onChange={(e) => { setSection(e.target.value); writeChatState('manual.section', e.target.value) }}><option value="in_focus">In Focus</option><option value="on_horizon">On the Horizon</option><option value="inbox">Thought Inbox</option></select></label><label>Due date <span className="muted">(optional)</span><input type="date" value={dueDate} onChange={(e) => { setDueDate(e.target.value); writeChatState('manual.dueDate', e.target.value) }} /></label></div>}
+      {taskMode && <RecurrenceFields value={recurrence} onChange={(value) => { setRecurrence(value); writeChatState('manual.recurrence', value) }} />}
       <div className="capture-footer"><label className="checkbox-label"><input type="checkbox" checked={taskMode} onChange={(e) => { setTaskMode(e.target.checked); writeChatState('manual.taskMode', e.target.checked) }} />Add as a task</label><button className="button primary" disabled={!text.trim()} type="submit">{busy ? 'Saving…' : taskMode ? 'Add task' : 'Capture thought'}<Icon name="arrow" size={16} /></button></div>
     </fieldset>
     {error && <p className="inline-error" role="alert">{error}</p>}

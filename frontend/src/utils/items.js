@@ -6,6 +6,25 @@ export function sortItems(items) {
   return [...items].sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id)
 }
 
+function compareUpdates(a, b) {
+  const milliseconds = Date.parse(a.updated_at) - Date.parse(b.updated_at)
+  if (milliseconds) return milliseconds
+  // SQLite timestamps retain microseconds, which Date.parse truncates.
+  const remainder = (value) => (value.match(/\.(\d+)/)?.[1] || '').padEnd(9, '0').slice(3, 9)
+  return remainder(a.updated_at).localeCompare(remainder(b.updated_at))
+}
+
+export function mergeItemResults(current, results) {
+  const retained = current.filter((item) => results[item.archived_at ? 1 : 0].status === 'rejected')
+  const fresh = results.flatMap((result) => result.status === 'fulfilled' ? result.value : [])
+  const newest = new Map()
+  for (const item of [...retained, ...fresh]) {
+    const previous = newest.get(item.id)
+    if (!previous || compareUpdates(item, previous) > 0) newest.set(item.id, item)
+  }
+  return sortItems([...newest.values()])
+}
+
 export function completionPatch(item, retainedCompletions = {}) {
   if (!item.completed_at) return { completed: true }
   // Current APIs restore persisted state; do not turn reopening into a manual move.

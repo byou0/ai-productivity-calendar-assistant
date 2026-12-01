@@ -6,9 +6,11 @@ from uuid import uuid4
 
 from backend.database import get_connection
 from backend.repositories.conversations import ChatConflict, ChatNotFound, now, require_conversation
+from backend.services import routine_actions
 
 
 OPERATIONS = {'create_item', 'update_item', 'delete_item', 'create_reminder', 'update_reminder', 'delete_reminder'}
+OPERATIONS |= routine_actions.OPERATIONS
 
 
 def calendar_compensation(row):
@@ -139,6 +141,11 @@ def _rebase_predecessors(connection, kind, identifier, old_revision, revision, e
 
 
 def _reverse(connection, row, changed):
+    if row['operation'] in routine_actions.OPERATIONS:
+        routine_actions.reverse(connection, row)
+        result = json.loads(row['result'])
+        changed.pop((routine_actions.kind(row['operation']), result['resource_id']), None)
+        return
     result = json.loads(row['result'])
     kind = 'reminder' if row['operation'].endswith('reminder') else 'item'
     identifier = result['resource_id']
@@ -163,6 +170,8 @@ def _reverse(connection, row, changed):
         if not parent or (expected_parent and parent['revision'] != expected_parent):
             raise ChatConflict('undo_conflict', 'The reminder parent changed or no longer exists.')
     if before is None:
+        if kind == 'item' and connection.execute('SELECT 1 FROM recurrence_marks WHERE item_id=? AND deleted_at IS NULL LIMIT 1', (identifier,)).fetchone():
+            raise ChatConflict('undo_conflict', 'Undo occurrence marks first. Task creation Undo cannot discard recurrence history.')
         if kind == 'item' and connection.execute('SELECT 1 FROM reminders WHERE item_id=?', (identifier,)).fetchone():
             raise ChatConflict('undo_dependencies', 'Undo the attached reminder actions first, or use Undo workspace actions for the whole request.')
         connection.execute(f"DELETE FROM {'items' if kind == 'item' else 'reminders'} WHERE id=?", (identifier,))
@@ -212,6 +221,8 @@ def undo(conversation_id, request_id, action_id=None, turn_id=None):
         for row in rows:
             if row['operation'] not in OPERATIONS or row['status'] != 'succeeded' or row['undo_at']:
                 continue
+            # A newer reversal may have rebased this predecessor in this transaction.
+            row['undo_expected_revision'] = connection.execute('SELECT undo_expected_revision FROM agent_actions WHERE id=?', (row['id'],)).fetchone()[0]
             _reverse(connection, row, changed)
             reversed_ids.append(row['id'])
         result = {'status': 'undone', 'action_ids': reversed_ids, 'calendar_changed': False,

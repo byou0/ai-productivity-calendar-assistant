@@ -216,6 +216,8 @@ def initialize_database() -> None:
         conn.execute('CREATE INDEX IF NOT EXISTS idx_interactions_conversation_status ON agent_interactions(conversation_id,status,created_at)')
         from backend.repositories.calendar import initialize as initialize_calendar
         initialize_calendar(conn)
+        from backend.repositories.routines import initialize as initialize_routines
+        initialize_routines(conn)
         conn.commit()
     except Exception:
         conn.rollback()

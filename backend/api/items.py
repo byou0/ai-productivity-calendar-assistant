@@ -7,9 +7,17 @@ from backend.organization import project
 from backend.repositories import items as item_repository
 from backend.schemas import ItemCreate, ItemRead, ItemUpdate, ItemSection, ItemType
 from backend.api.mutations import manual
+from contextlib import closing
+from backend.database import get_connection
+from backend.repositories import routines
 
 
 router = APIRouter(prefix="/items", tags=["items"])
+
+
+def with_recurrence(records):
+    with closing(get_connection()) as conn:
+        return routines.item_views(conn, records)
 
 
 def item_timezone(timezone: str | None = None):
@@ -23,13 +31,13 @@ def item_timezone(timezone: str | None = None):
 
 @router.post("", response_model=ItemRead, status_code=201)
 def create_item_endpoint(item: ItemCreate, timezone=Depends(item_timezone)):
-    return project(manual('create_item', item.model_dump(exclude_unset=True, mode='json'), timezone_name=timezone), timezone)
+    return with_recurrence([project(manual('create_item', item.model_dump(exclude_unset=True, mode='json'), timezone_name=timezone), timezone)])[0]
 
 
 @router.get("", response_model=list[ItemRead])
 def list_items_endpoint(section: ItemSection | None = None, type: ItemType | None = None,
                         archived: bool = False, timezone=Depends(item_timezone)):
-    return item_repository.list_items(section=section, item_type=type, archived=archived, timezone_name=timezone)
+    return with_recurrence(item_repository.list_items(section=section, item_type=type, archived=archived, timezone_name=timezone))
 
 
 @router.get("/{item_id}", response_model=ItemRead)
@@ -37,12 +45,12 @@ def get_item_endpoint(item_id: int, timezone=Depends(item_timezone)):
     item = item_repository.get_item(item_id, timezone)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
-    return item
+    return with_recurrence([item])[0]
 
 
 @router.patch("/{item_id}", response_model=ItemRead)
 def update_item_endpoint(item_id: int, update: ItemUpdate, timezone=Depends(item_timezone)):
-    return project(manual('update_item', update.model_dump(exclude_unset=True, mode='json'), item_id, timezone), timezone)
+    return with_recurrence([project(manual('update_item', update.model_dump(exclude_unset=True, mode='json'), item_id, timezone), timezone)])[0]
 
 
 @router.delete("/{item_id}", status_code=204)
