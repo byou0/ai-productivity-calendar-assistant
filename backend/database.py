@@ -51,6 +51,7 @@ def initialize_database() -> None:
         # Upgrade the original items table in place. Only internal names enter SQL.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
         additions = {
+            "priority": "TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent'))",
             "capture_id": "INTEGER REFERENCES captures(id)",
             "archived_at": "TEXT",
             "previous_section": "TEXT CHECK (previous_section IN ('inbox', 'in_focus', 'on_horizon'))",
@@ -216,6 +217,8 @@ def initialize_database() -> None:
         conn.execute('CREATE INDEX IF NOT EXISTS idx_interactions_conversation_status ON agent_interactions(conversation_id,status,created_at)')
         from backend.repositories.calendar import initialize as initialize_calendar
         initialize_calendar(conn)
+        from backend.repositories.routines import initialize as initialize_routines
+        initialize_routines(conn)
         conn.commit()
     except Exception:
         conn.rollback()

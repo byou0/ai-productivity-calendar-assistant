@@ -13,6 +13,7 @@ from backend.ai import calendar_tools
 from backend.services.calendar_errors import CalendarFailure
 from backend.schemas import ItemUpdate, ReminderUpdate
 from backend.services import records
+from backend.services import routine_actions
 from backend.repositories.conversations import now, ChatConflict, expire_interactions
 
 
@@ -40,6 +41,8 @@ def current_turn(connection, turn):
 
 
 def target_kind(operation):
+    if operation in routine_actions.OPERATIONS:
+        return routine_actions.kind(operation)
     if operation.endswith('calendar_event'):
         return 'calendar_event'
     return 'reminder' if operation.endswith('reminder') else 'item'
@@ -56,7 +59,7 @@ def action_block(row, result=None):
         after = result.get('after')
         if after and not row.get('undo_started_at'):
             controls.append({'id': row['id'] + ':edit', 'kind': 'edit',
-                             'label': 'Edit event' if target_kind(row['operation']) == 'calendar_event' else 'Edit item'})
+                             'label': 'Edit event' if target_kind(row['operation']) == 'calendar_event' else 'Edit routine' if target_kind(row['operation']) == 'routine' else 'Edit item'})
         if target_kind(row['operation']) != 'calendar_event' or calendar_compensation(row):
             controls.append({'id': row['id'], 'kind': 'undo', 'label': 'Retry Undo' if row.get('undo_started_at') else 'Undo'})
     if args.get('section_origin') in ('inferred', 'default') and not any(entry['field'] == 'section' for entry in assumptions) and (row['operation'] == 'create_item' or any(change['field'] == 'section' for change in args.get('changes', []))):
@@ -143,10 +146,10 @@ def stage(turn, operation, arguments):
                 return error('not_found', 'The reminder needs an existing parent item.')
             targets[f"item:{parent['id']}"] = parent['revision']
             payload['_target_title'] = f"Reminder for {parent['title']}"
-        record_id = payload.get('item_id') if target_kind(operation) == 'item' else payload.get('reminder_id')
-        if operation.startswith(('update_', 'delete_')) and operation not in calendar_tools.WRITES:
+        record_id = payload.get('routine_id') if target_kind(operation) == 'routine' else payload.get('item_id') if target_kind(operation) == 'item' else payload.get('reminder_id')
+        if (operation.startswith(('update_', 'delete_')) or operation in routine_actions.OPERATIONS - {'create_routine'}) and operation not in calendar_tools.WRITES:
             kind = target_kind(operation)
-            existing = records.snapshot(connection, kind, record_id)
+            existing = routine_actions.snapshot(connection, kind, record_id) if kind == 'routine' else records.snapshot(connection, kind, record_id)
             if existing is None:
                 return error('not_found', 'The target no longer exists. Retrieve it again or clarify the intended record.')
             if existing['revision'] != parsed.expected_revision:
@@ -180,8 +183,8 @@ def stage(turn, operation, arguments):
 
 def preview(row):
     args = json.loads(row['arguments'])
-    title = args.get('item', {}).get('title') or args.get('_target_title')
-    target = args.get('item_id') or args.get('reminder_id') or args.get('event_id')
+    title = args.get('item', {}).get('title') or args.get('routine', {}).get('title') or args.get('_target_title')
+    target = args.get('routine_id') or args.get('item_id') or args.get('reminder_id') or args.get('event_id')
     return {'action_id': row['id'], 'operation': row['operation'], 'target_id': target,
             'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_')}}
 
@@ -204,11 +207,18 @@ def finalize_workspace(turn):
         connection.execute('BEGIN IMMEDIATE')
         state = current_turn(connection, turn)
         if state['plan_locked']:
-            return {'actions': [action_block(row) for row in action_rows(connection, turn['id'])]}
+            return {'actions': [action_block(row) for row in action_rows(connection, turn['id']) if row['status'] != 'planned']}
         rows = [row for row in action_rows(connection, turn['id']) if row['attempt'] == turn['attempt']]
         # Unfinished proposals from an interrupted earlier planning attempt never execute.
         connection.execute("DELETE FROM agent_actions WHERE turn_id=? AND attempt<>? AND status='planned'", (turn['id'], turn['attempt']))
         if not rows:
+            return {'actions': []}
+        unresolved = connection.execute("SELECT 1 FROM agent_interactions WHERE turn_id=? AND kind='clarification' AND status='pending' LIMIT 1", (turn['id'],)).fetchone()
+        if unresolved and any(row['operation'] == 'create_routine' or (row['operation'] == 'create_item' and json.loads(row['arguments']).get('item', {}).get('recurrence_schedule')) for row in rows):
+            # Incomplete recurrence must not silently become a saved passive habit.
+            # Keep unexecuted proposals for audit, hidden from successful results.
+            # The clarification's known intent resumes in a fresh answer turn.
+            connection.execute('UPDATE chat_turns SET plan_locked=1 WHERE id=?', (turn['id'],))
             return {'actions': []}
         affected = set()
         for row in rows:
@@ -221,8 +231,9 @@ def finalize_workspace(turn):
         risky = any(row['operation'].startswith('delete_') or json.loads(row['arguments'])['scope'] != 'specific' for row in rows)
         risky = risky or len(affected) >= threshold()
         # Also treat a plan covering a whole retrieved collection as broad.
-        targeted = {int(key.split(':')[1]) for key in affected if key.startswith('item:')}
-        for execution in connection.execute("SELECT arguments,result FROM chat_tool_executions WHERE turn_id=? AND name='find_items'", (turn['id'],)):
+        for execution in connection.execute("SELECT name,arguments,result FROM chat_tool_executions WHERE turn_id=? AND name IN ('find_items','find_routines')", (turn['id'],)):
+            prefix = 'routine:' if execution['name'] == 'find_routines' else 'item:'
+            targeted = {int(key.split(':')[1]) for key in affected if key.startswith(prefix)}
             query = json.loads(execution['arguments']); data = json.loads(execution['result']).get('data', {})
             ids = {record['id'] for record in data.get('records', [])}
             if query.get('query') is None and not data.get('has_more') and len(ids) > 1 and ids.issubset(targeted):
@@ -255,7 +266,7 @@ def validate_targets(connection, args, updated=None):
             raise records.RecordConflict('Attached reminders changed. Request a fresh deletion preview.')
     for key, revision in args.get('_targets', {}).items():
         kind, record_id = key.split(':')
-        current = records.snapshot(connection, kind, int(record_id))
+        current = routine_actions.snapshot(connection, kind, int(record_id)) if kind == 'routine' else records.snapshot(connection, kind, int(record_id))
         allowed = (updated or {}).get(key, revision)
         if current is None or current['revision'] != allowed:
             raise records.RecordConflict('The preview is stale. Retrieve current records and request a new operation.')
@@ -271,6 +282,17 @@ def execute_rows(connection, source_turn, rows):
         try:
             validate_targets(connection, args, updated)
             kind = target_kind(operation)
+            if operation in routine_actions.OPERATIONS:
+                effective = dict(args)
+                for target, revision in updated.items():
+                    if target in args['_targets']:
+                        effective['expected_revision'] = revision
+                result = routine_actions.execute(connection, operation, effective, row['id'])
+                updated[f"{kind}:{result['resource_id']}"] = result['after']['revision']
+                connection.execute("UPDATE agent_actions SET status='succeeded',result=? WHERE id=?", (json.dumps(result), row['id']))
+                connection.execute('RELEASE agent_action')
+                results.append(action_block({**row, 'status': 'succeeded', 'result': json.dumps(result)}))
+                continue
             if operation in calendar_tools.WRITES:
                 result = {'before': args.get('_before'), 'after': None, 'resource_id': args.get('event_id'),
                           'summary': 'Calendar action queued for validated execution'}
@@ -279,6 +301,8 @@ def execute_rows(connection, source_turn, rows):
                 results.append(action_block({**row, 'status': 'ready', 'result': json.dumps(result)}))
                 continue
             record_id = args.get('item_id') if kind == 'item' else args.get('reminder_id')
+            if operation == 'delete_item' and connection.execute('SELECT id FROM recurrence_rules WHERE item_id=? LIMIT 1', (record_id,)).fetchone():
+                raise records.RecordConflict('Delete this recurring task from its item editor. AI deletion is unavailable until recurrence history can be restored by Undo.')
             if operation == 'create_item':
                 data = args['item']
                 turn_state = connection.execute('SELECT source_capture_id FROM chat_turns WHERE id=?', (source_turn['id'],)).fetchone()
@@ -326,7 +350,7 @@ def execute_rows(connection, source_turn, rows):
             connection.execute('ROLLBACK TO agent_action'); connection.execute('RELEASE agent_action')
             code = 'stale_revision' if isinstance(exc, records.RecordConflict) else 'validation_failed' if isinstance(exc, (ValidationError, ValueError)) else 'action_failed'
             message = str(exc) if isinstance(exc, records.RecordConflict) else 'The action could not be applied. No change from this action was saved.'
-            result = {'summary': f"{operation.replace('_', ' ').capitalize()} failed", 'error': {'code': code, 'message': message}, 'before': None, 'after': None, 'resource_id': args.get('item_id') or args.get('reminder_id')}
+            result = {'summary': f"{operation.replace('_', ' ').capitalize()} failed", 'error': {'code': code, 'message': message}, 'before': None, 'after': None, 'resource_id': args.get('routine_id') or args.get('item_id') or args.get('reminder_id')}
             status = 'failed'
         connection.execute('UPDATE agent_actions SET status=?, result=? WHERE id=?', (status, json.dumps(result), row['id']))
         row = {**row, 'status': status, 'result': json.dumps(result)}
@@ -338,9 +362,9 @@ def clarify(turn, args):
     with closing(get_connection()) as connection, connection:
         connection.execute('BEGIN IMMEDIATE'); current_turn(connection, turn)
         candidates = {}
-        for kind, identifiers in [('item', args.candidate_item_ids), ('reminder', args.candidate_reminder_ids)]:
+        for kind, identifiers in [('item', args.candidate_item_ids), ('reminder', args.candidate_reminder_ids), ('routine', args.candidate_routine_ids)]:
             for identifier in identifiers:
-                record = records.snapshot(connection, kind, identifier)
+                record = routine_actions.snapshot(connection, kind, identifier) if kind == 'routine' else records.snapshot(connection, kind, identifier)
                 if record is None:
                     return error('not_found', 'A clarification candidate no longer exists.')
                 candidates[f'{kind}:{identifier}'] = record['revision']
@@ -424,16 +448,17 @@ def resolve(turn, args):
         else:
             if args.decision not in ('answer', 'cancel'):
                 return error('invalid_selection', 'Clarification needs an answer or cancellation.')
-            for kind, identifier in [('item', args.selected_item_id), ('reminder', args.selected_reminder_id)]:
+            for kind, identifier in [('item', args.selected_item_id), ('reminder', args.selected_reminder_id), ('routine', args.selected_routine_id)]:
                 if identifier is not None:
                     if f'{kind}:{identifier}' not in payload['candidate_revisions']:
                         return error('invalid_selection', 'The selected record is not a saved candidate.')
-                    record = records.snapshot(connection, kind, identifier)
+                    record = routine_actions.snapshot(connection, kind, identifier) if kind == 'routine' else records.snapshot(connection, kind, identifier)
                     if record is None or record['revision'] != payload['candidate_revisions'][f'{kind}:{identifier}']:
                         return error('stale_revision', 'This candidate changed. Retrieve it again before resolving the question.')
             payload['answer'] = text
             payload['selected_item_id'] = args.selected_item_id
             payload['selected_reminder_id'] = args.selected_reminder_id
+            payload['selected_routine_id'] = args.selected_routine_id
             results = []
         status = 'cancelled' if args.decision == 'cancel' else 'resolved'
         connection.execute('UPDATE agent_interactions SET status=?,payload=?,resolved_by=? WHERE id=?', (status, json.dumps(payload), turn['user_message_id'], row['id']))
@@ -453,7 +478,7 @@ def blocks(turn, connection=None):
     for source in resolved:
         actions.extend(action_block(row) for row in action_rows(connection, source['turn_id']) if row['status'] != 'planned')
     interactions = [interaction_block(row) for row in connection.execute('''SELECT * FROM agent_interactions WHERE conversation_id=?
-        AND (turn_id=? OR resolved_by=? OR turn_id IN (SELECT turn_id FROM agent_interactions WHERE resolved_by=?)) ORDER BY created_at''',
+        AND (turn_id=? OR (kind='confirmation' AND (resolved_by=? OR turn_id IN (SELECT turn_id FROM agent_interactions WHERE resolved_by=?)))) ORDER BY created_at''',
         (turn['conversation_id'], turn['id'], turn['user_message_id'], turn['user_message_id']))]
     unique = {block['action_id']: block for block in actions}
     return list(unique.values()) + interactions

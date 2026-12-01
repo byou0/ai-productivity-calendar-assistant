@@ -35,6 +35,20 @@ async function request(path, { signal, method = 'GET', body, headers = {}, crede
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  cleared: (query, type, offset, signal) => request(`/items/cleared?${itemTimezone()}&query=${encodeURIComponent(query || '')}&offset=${offset}&limit=50${type && type !== 'all' ? `&type=${encodeURIComponent(type)}` : ''}`, { signal }),
+  taskCompletions: (id, offset = 0, signal) => request(`/items/${id}/recurrence/completions?limit=20&offset=${offset}`, { signal }),
+  routines: (signal) => request('/routines', { signal }),
+  routine: (id, signal) => request(`/routines/${id}`, { signal }),
+  createRoutine: (body) => request('/routines', { method: 'POST', body }),
+  updateRoutine: (id, body) => request(`/routines/${id}`, { method: 'PATCH', body }),
+  deleteRoutine: (id, revision) => request(`/routines/${id}?expected_revision=${encodeURIComponent(revision)}`, { method: 'DELETE' }),
+  routineHistory: (id, start, end, signal) => request(`/routines/${id}/history?start=${start}&end=${end}`, { signal }),
+  markRoutine: (id, body) => request(`/routines/${id}/occurrences`, { method: 'POST', body }),
+  editRoutineMark: (id, markId, body) => request(`/routines/${id}/marks/${markId}`, { method: 'PATCH', body }),
+  deleteRoutineMark: (id, markId, stamp) => request(`/routines/${id}/marks/${markId}?expected_marked_at=${encodeURIComponent(stamp)}`, { method: 'DELETE' }),
+  taskRecurrence: (id) => request(`/items/${id}/recurrence`),
+  setTaskRecurrence: (id, body) => request(`/items/${id}/recurrence`, { method: 'PUT', body }),
+  markTask: (id, body) => request(`/items/${id}/recurrence/occurrences`, { method: 'POST', body }),
   extractScreenshot: (body, signal) => request('/screenshot-import/extract', { method: 'POST', body, signal }),
   importTask: (body, timezone) => request(`/screenshot-import/tasks?timezone=${encodeURIComponent(timezone)}`, { method: 'POST', body }),
   conversations: (signal) => request('/chat/conversations', { signal }),

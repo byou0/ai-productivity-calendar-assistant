@@ -2,6 +2,7 @@ import { scheduleLabel, sections } from '../utils/dates'
 import { renderChatText, visibleAssumptions, interactionStatusLabel } from '../utils/chatPresentation'
 import Icon from './Icon'
 import { eventLabel } from '../utils/calendar'
+import { recurrenceLabel } from '../utils/recurrence'
 
 function previewDetails(action) {
   const args = action.arguments || {}
@@ -18,6 +19,8 @@ function actionDetails(block) {
   const record = block.after || block.before
   if (!record) return ''
   if (block.resource_kind === 'calendar_event') return joinDetails([eventLabel(record), record.location])
+  if (block.resource_kind === 'routine') return joinDetails([record.schedule ? 'Scheduled routine' : 'Passive routine', recurrenceLabel(record)])
+  if (record.recurrence) return joinDetails(['Repeating task', recurrenceLabel(record.recurrence)])
   if (block.resource_kind === 'reminder') return joinDetails([scheduleLabel(record, 'remind'), record.timezone, record.status])
   return joinDetails([sections[record.section], record.completed_at ? 'Completed task' : record.type === 'task' ? 'Task' : 'Note',
     record.archived_at && 'Archived', scheduleLabel(record)])

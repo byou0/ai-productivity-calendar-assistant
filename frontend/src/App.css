@@ -336,6 +336,8 @@ input[type="checkbox"] { accent-color: #65865d; width: 14px; height: 14px; margi
 .task-check:active:not(:disabled) { background: var(--interaction-selected); }
 .item-body:hover:not(:disabled) .item-title, .item-body:focus-visible .item-title { color: var(--green); }
 .inbox-actions { gap: 6px 12px; }
+.task-page-heading { flex-wrap: wrap; }
+.task-page-heading > .button { flex-shrink: 0; }
 .inbox-actions .text-button { text-decoration: none; }
 .calendar-event:active:not(:disabled), .calendar-week-event:active:not(:disabled) { background: var(--interaction-selected); }
 @media (prefers-reduced-motion: reduce) {

@@ -135,15 +135,22 @@ def message_record(row, connection=None):
     result["envelope"] = json.loads(result["envelope"]) if result["envelope"] else None
     if connection is not None and result['envelope']:
         from backend.services.actions import action_block, interaction_block
-        for index, block in enumerate(result['envelope']['blocks']):
+        projected = []
+        for block in result['envelope']['blocks']:
             if block['type'] == 'interaction':
                 current = connection.execute('SELECT * FROM agent_interactions WHERE id=?', (block['interaction_id'],)).fetchone()
                 if current:
-                    result['envelope']['blocks'][index] = interaction_block(current)
+                    # Older envelopes copied resolved questions into the answering
+                    # turn. Project each clarification only in its owning message.
+                    if current['kind'] == 'clarification' and current['turn_id'] != result['turn_id']:
+                        continue
+                    block = interaction_block(current)
             elif block['type'] == 'action_result':
                 current = connection.execute('SELECT * FROM agent_actions WHERE id=?', (block['action_id'],)).fetchone()
                 if current:
-                    result['envelope']['blocks'][index] = action_block(dict(current))
+                    block = action_block(dict(current))
+            projected.append(block)
+        result['envelope']['blocks'] = projected
     return result
 
 

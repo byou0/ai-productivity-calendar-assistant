@@ -87,7 +87,7 @@ class ActionResultBlock(ChatModel):
     operation: str
     status: Literal['succeeded', 'failed', 'pending_confirmation', 'cancelled', 'processing']
     summary: str
-    resource_kind: Literal['item', 'reminder', 'calendar_event']
+    resource_kind: Literal['item', 'reminder', 'calendar_event', 'routine']
     resource_id: int | str | None = None
     undone: bool = False
     before: dict | None = None

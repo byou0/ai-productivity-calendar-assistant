@@ -12,6 +12,10 @@ class RecordConflict(ValueError):
     pass
 
 
+class DueConflict(RecordConflict):
+    pass
+
+
 class RecordNotFound(ValueError):
     pass
 
@@ -19,7 +23,7 @@ class RecordNotFound(ValueError):
 def snapshot(connection, kind, record_id, timezone_name=None):
     table = {'item': 'items', 'reminder': 'reminders'}[kind]
     row = connection.execute(f'SELECT * FROM {table} WHERE id = ?', (record_id,)).fetchone()
-    return project(row, timezone_name) if row and kind == 'item' else dict(row) if row else None
+    return project(row, timezone_name, connection=connection) if row and kind == 'item' else dict(row) if row else None
 
 
 def mutate(connection, operation, data, record_id=None, expected_revision=None,
@@ -78,7 +82,7 @@ def mutate(connection, operation, data, record_id=None, expected_revision=None,
         unresolved = not (bool(after['remind_date']) ^ bool(after['remind_at'])) or not after['timezone']
         connection.execute('UPDATE reminders SET legacy_unresolved=? WHERE id=?', (int(unresolved), after['id']))
         after = snapshot(connection, kind, after['id'])
-    return before, project(after, timezone_name) if after is not None and kind == 'item' else after
+    return before, project(after, timezone_name, connection=connection) if after is not None and kind == 'item' else after
 
 
 def manual(operation, data=None, record_id=None, timezone_name=None):
