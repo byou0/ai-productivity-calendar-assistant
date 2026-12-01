@@ -1,0 +1,15 @@
+.screenshot-import { padding: 20px; display: grid; gap: 16px; min-width: 0; border-top: 1px solid var(--line); }
+.screenshot-import h3 { font-size: 18px; }
+.screenshot-import h4 { margin: 0; overflow-wrap: anywhere; }
+.screenshot-import p, .screenshot-import blockquote { overflow-wrap: anywhere; }
+.screenshot-import blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; }
+.screenshot-import input[type=file] { max-width: 100%; width: 100%; }
+.screenshot-import .button { justify-self: start; }
+.screenshot-suggestion { padding: 18px; display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; background: var(--surface); }
+.screenshot-warning { padding: 10px; border-radius: 8px; color: var(--warning); background: var(--warning-surface); }
+.screenshot-preview { display: block; max-width: 100%; height: auto; max-height: 400px; object-fit: contain; margin-top: 12px; }
+.screenshot-import summary { cursor: pointer; }
+.screenshot-import .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 600px) { .screenshot-import { padding: 12px; } .screenshot-import .field-pair { grid-template-columns: 1fr; } }
+.quick-capture-panel-header { flex-wrap: wrap; }
+.quick-capture-panel-header > div { flex-wrap: wrap; }

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.api.screenshot_import import router as screenshot_router, initialize_imports
 from backend.database import initialize_database
 from backend.api.items import router
 from backend.api.captures import router as captures_router
@@ -19,6 +20,7 @@ from backend.services.calendar_logging import install as install_calendar_log_fi
 async def lifespan(app: FastAPI):
     # Initialize once per application startup, preserving saved rows.
     initialize_database()
+    initialize_imports()
     install_calendar_log_filter()
     from backend.services.notification_scheduler import start
     scheduler = start()
@@ -37,6 +39,7 @@ app.include_router(chat_router)
 app.include_router(calendar_router)
 app.include_router(routines_router)
 app.include_router(notifications_router)
+app.include_router(screenshot_router)
 
 
 @app.middleware('http')
