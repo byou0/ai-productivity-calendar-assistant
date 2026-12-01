@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, AwareDatetime
 
 from backend.organization import organization_context
+from backend.notification_schemas import ReminderTiming
 
 
 class Schedule(BaseModel):
@@ -51,6 +52,7 @@ class RoutineCreate(BaseModel):
     description: str | None = None
     schedule: Schedule | None = None
     show_in_overview: bool = False
+    notification: ReminderTiming | None = None
 
     @field_validator('title')
     @classmethod

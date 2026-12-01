@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from backend.recurrence_schemas import Schedule
+from backend.notification_schemas import ReminderTiming
 
 
 ItemType = Literal["task", "note"]
@@ -67,6 +68,7 @@ class ItemCreate(DueFields):
     section_mode: Literal['automatic', 'manual'] | None = None
     recurrence_schedule: Schedule | None = None
     priority: TaskPriority = 'normal'
+    notification: ReminderTiming | None = None
 
     @field_validator("title")
     @classmethod

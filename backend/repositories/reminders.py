@@ -1,4 +1,4 @@
-"""Reminder storage only; notification scheduling and delivery are deferred."""
+"""Exact reminder instructions, reconciled by the notification delivery service."""
 
 from datetime import datetime, timezone
 from uuid import uuid4

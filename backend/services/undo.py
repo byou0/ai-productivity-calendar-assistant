@@ -71,6 +71,8 @@ def _calendar_undo(conversation_id, request_id, action_id):
         if connection.execute("SELECT 1 FROM chat_turns WHERE conversation_id=? AND status='processing'", (conversation_id,)).fetchone():
             raise ChatConflict('conversation_busy', 'Wait for the current reply before Undo.')
         args = json.loads(row['arguments'])
+        from backend.services.notification_actions import check_undo
+        check_undo(connection, row)
         after = json.loads(row['result']).get('after') or {}
         if not all(after.get(key) for key in ('id', 'calendar_id', 'etag')):
             raise ChatConflict('undo_unavailable', 'This older action has insufficient event metadata for safe Undo.')
@@ -102,6 +104,8 @@ def _calendar_undo(conversation_id, request_id, action_id):
                         after['id'], after['calendar_id'], args['_calendar_account'], args['_calendar_generation'], before['etag']):
                     connection.execute('UPDATE agent_actions SET undo_expected_revision=? WHERE id=?', (restored['etag'], candidate['id']))
         connection.execute('UPDATE agent_actions SET undo_at=?,undo_started_at=NULL WHERE id=?', (now(), action_id))
+        from backend.services.notifications import cancel_action_rules
+        cancel_action_rules(connection, action_id)
         connection.execute('UPDATE agent_undo_requests SET result=? WHERE conversation_id=? AND request_id=?', (json.dumps(result), conversation_id, request_id))
     return result
 
@@ -143,6 +147,8 @@ def _rebase_predecessors(connection, kind, identifier, old_revision, revision, e
 
 
 def _reverse(connection, row, changed):
+    from backend.services.notification_actions import undo as undo_reminder
+    undo_reminder(connection, row)
     if row['operation'] in routine_actions.OPERATIONS:
         routine_actions.reverse(connection, row)
         result = json.loads(row['result'])

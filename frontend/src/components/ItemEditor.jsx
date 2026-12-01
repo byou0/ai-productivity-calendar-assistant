@@ -6,6 +6,8 @@ import ScheduleFields from './ScheduleFields'
 import ReminderList from './ReminderList'
 import RecurrenceFields from './RecurrenceFields'
 import PriorityField from './PriorityField'
+import ReminderChoice from './ReminderChoice'
+import SourceReminderSettings from './SourceReminderSettings'
 import { recurrenceLabel, newScheduleFromDue, dueConflicts } from '../utils/recurrence'
 import './RoutinesPage.css'
 import { organizationDraft } from '../utils/items'
@@ -20,6 +22,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
   const initial = initialType ? organizationDraft(item, initialType) : item
   const [type, setType] = useState(initial.type)
   const [priority, setPriority] = useState(item.priority || 'normal')
+  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
   const [section, setSection] = useState(initial.section)
   const [sectionTouched, setSectionTouched] = useState(initial.section !== item.section)
   const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || 'manual')
@@ -72,6 +75,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
       if (creating) {
         await onCreate({ title: title.trim(), description: description || null, type, section,
           section_mode: 'automatic', priority,
+          ...(notification.enabled && (recurrence || schedule.mode === 'date' || schedule.mode === 'exact') ? { notification: { ...notification, timezone: recurrence?.timezone || notification.timezone } } : {}),
           ...(recurrence ? { recurrence_schedule: recurrence } : schedulePayload(schedule)) })
         onClose()
         return
@@ -119,6 +123,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
           }}>Reset to automatic</button></small>}
           {recurrence || item.recurrence?.schedule ? <p className="field-hint">{recurrence ? 'Occurrence deadlines come from the repeat schedule below, not a separate parent deadline.' : 'Removing recurrence leaves this task without a deadline. You can add a new deadline afterward.'}</p> : <ScheduleFields value={schedule} onChange={setSchedule} />}
           {type === 'task' && <PriorityField value={priority} onChange={setPriority} />}
+          {creating && type === 'task' && (recurrence || schedule.mode === 'date' || schedule.mode === 'exact') && <ReminderChoice value={{ ...notification, timezone: recurrence?.timezone || notification.timezone }} onChange={setNotification} dateOnly={recurrence ? !recurrence.scheduled_time : schedule.mode === 'date'} />}
           {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} initialSchedule={newScheduleFromDue(recurrenceSeed)} />{dueConflict && <label className="checkbox-label"><input type="checkbox" required checked={replaceDue} onChange={(event) => setReplaceDue(event.target.checked)} />Use recurrence instead of the one-time deadline{scheduleLabel(independentDue) ? ` (${scheduleLabel(independentDue)})` : ''}.</label>}{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
           {!creating && <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>}
           {error && <p role="alert" className="inline-error">{error}</p>}
@@ -126,6 +131,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
         </fieldset>
       </form>
       {!creating && <ReminderList item={item} />}
+      {!creating && !item.completed_at && !item.archived_at && (item.recurrence?.schedule || item.due_date || item.due_at) && <SourceReminderSettings kind="item" id={item.id} revision={item.revision} sourceTimezone={item.recurrence?.schedule?.timezone} dateOnly={item.recurrence?.schedule ? !item.recurrence.schedule.scheduled_time : !item.due_at} />}
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
     </div>
   </dialog>

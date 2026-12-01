@@ -29,12 +29,15 @@ class Action(StrictModel):
 class AgentItemCreate(ItemCreate):
     # Priority is manual metadata, never a model-facing action parameter.
     priority: SkipJsonSchema[Literal['normal']] = 'normal'
+    notification: SkipJsonSchema[None] = None
 
     @model_validator(mode='before')
     @classmethod
     def no_priority_assignment(cls, values):
         if isinstance(values, dict) and 'priority' in values:
             raise ValueError('Priority is user-controlled metadata. Use the manual task editor.')
+        if isinstance(values, dict) and values.get('notification') is not None:
+            raise ValueError('Reminder choices must come from the existing confirmation controls.')
         return values
 
 
@@ -108,8 +111,12 @@ class Resolve(StrictModel):
     selected_routine_id: int | None = None
 
 
+class AgentRoutineCreate(RoutineCreate):
+    notification: SkipJsonSchema[None] = None
+
+
 class CreateRoutine(Action):
-    routine: RoutineCreate
+    routine: AgentRoutineCreate
 
 
 class RoutineTarget(Action):

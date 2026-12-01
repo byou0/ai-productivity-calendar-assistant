@@ -35,6 +35,14 @@ async function request(path, { signal, method = 'GET', body, headers = {}, crede
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  notifications: (offset = 0, signal) => request(`/notifications?offset=${offset}&limit=30`, { signal }),
+  notificationRead: (id, read) => request(`/notifications/${id}/read`, { method: 'PATCH', body: { read } }),
+  notificationTarget: (id) => request(`/notifications/${id}/target`),
+  notificationRules: (offset = 0, signal) => request(`/notifications/rules?offset=${offset}`, { signal }),
+  sourceNotificationRules: (kind, id, calendarId, signal) => request(`/notifications/rules?source_kind=${encodeURIComponent(kind)}&source_id=${encodeURIComponent(id)}${calendarId ? `&calendar_id=${encodeURIComponent(calendarId)}` : ''}`, { signal }),
+  saveNotificationRule: (id, body) => request(`/notifications/rules/${id}`, { method: 'PATCH', body }),
+  createNotificationRule: (body) => request('/notifications/rules', { method: 'POST', body }),
+  claimBrowserNotifications: (body, signal) => request('/notifications/browser-claims', { method: 'POST', body, signal }),
   cleared: (query, type, offset, signal) => request(`/items/cleared?${itemTimezone()}&query=${encodeURIComponent(query || '')}&offset=${offset}&limit=50${type && type !== 'all' ? `&type=${encodeURIComponent(type)}` : ''}`, { signal }),
   taskCompletions: (id, offset = 0, signal) => request(`/items/${id}/recurrence/completions?limit=20&offset=${offset}`, { signal }),
   routines: (signal) => request('/routines', { signal }),

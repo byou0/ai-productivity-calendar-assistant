@@ -125,7 +125,8 @@ A new reminder requires exactly one of `remind_date` (date-only sticky) or
 A date-only reminder needs no time. Flexible windows/text alone are not valid new
 schedules. Existing records marked `legacy_unresolved=true` remain readable and
 can be dismissed or deleted; restoration requires resolving their schedule and
-timezone. Notification activation/delivery is not implemented.
+timezone. Exact pending reminders are processed by the persistent notification service;
+date-only reminders use the documented 9 AM default (editable in Notifications).
 
 Deleting an item deletes its attached reminders. Completion/archive retain them.
 Updates accept `expected_revision`; stale tokens return 409. Browser editors send
@@ -149,7 +150,8 @@ For reminder capture, the agent searches for a matching item first. It reuses on
 confident match, asks about multiple plausible matches, or creates the missing
 parent item and its attached reminder in the same plan. A reminder date does not
 automatically become a task deadline. A date without an hour creates a sticky
-date-only reminder; notification delivery remains unavailable.
+date-only reminder. See [Notification scheduling](NOTIFICATIONS.md) for delivery defaults,
+foreground alerts, saved rules and deployment limits.
 
 Relative dates use the submitted IANA timezone and the current server clock.
 Weeks start Monday. `next <weekday>` means that weekday in the next Monday–Sunday
@@ -334,3 +336,16 @@ an invoice total.
 `api/` translates HTTP requests, `schemas.py` and `chat_schemas.py` validate data,
 `repositories/` handles SQL, `services/` coordinates records/actions/conversations,
 and `ai/` contains the provider, tool contracts, policy and usage diagnostics.
+
+## Notifications
+
+The bell shows a persistent inbox with read/unread state and source navigation.
+APScheduler wakes a database-backed processor every 15 seconds; no user schedules
+are stored only in memory. New dated tasks and scheduled routines can opt into
+relative reminders, including within existing AI confirmations. No passive routine
+or undated intention acquires an inferred trigger. Google reminder settings are
+checked before app alerts are enabled for an event.
+
+See [NOTIFICATIONS.md](NOTIFICATIONS.md) for endpoints, timing/Undo behavior,
+`NOTIFICATIONS_SCHEDULER_ENABLED`, optional `SQLITE_DATABASE_PATH`, and the
+single-profile deployment boundary. Web Push and email are not implemented.

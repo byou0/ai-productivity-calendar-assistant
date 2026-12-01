@@ -72,6 +72,8 @@ def action_block(row, result=None):
             'before': result.get('before'), 'after': result.get('after'),
             'assumptions': assumptions,
             'error': result.get('error'), 'undone': bool(row.get('undo_at')),
+            **({'notification': {'rule_id': result['notification_rule']['id'], 'status': 'saved'}} if result.get('notification_rule') else {}),
+            **({'notification': {'status': 'not_saved', 'message': result['notification_warning']}} if result.get('notification_warning') else {}),
             'controls': controls}
 
 
@@ -181,11 +183,14 @@ def stage(turn, operation, arguments):
                 'message': 'Proposal only. Finish planning all requested operations; backend will validate and execute or request confirmation.'}
 
 
-def preview(row):
+def preview(row, timezone_name='UTC'):
     args = json.loads(row['arguments'])
     title = args.get('item', {}).get('title') or args.get('routine', {}).get('title') or args.get('_target_title')
     target = args.get('routine_id') or args.get('item_id') or args.get('reminder_id') or args.get('event_id')
+    from backend.services.notification_actions import offer
+    reminder_offer = offer(row, timezone_name)
     return {'action_id': row['id'], 'operation': row['operation'], 'target_id': target,
+            **({'reminder_offer': reminder_offer} if reminder_offer else {}),
             'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_')}}
 
 
@@ -241,7 +246,7 @@ def finalize_workspace(turn):
         connection.execute('UPDATE chat_turns SET plan_locked=1 WHERE id=?', (turn['id'],))
         if risky:
             identifier = str(uuid4())
-            payload = {'action_ids': [row['id'] for row in rows], 'preview': [preview(row) for row in rows],
+            payload = {'action_ids': [row['id'] for row in rows], 'preview': [preview(row, turn['timezone']) for row in rows],
                        'known_intent': 'Execute the fixed, validated action preview.', 'missing_fields': [],
                        'controls': [{'id': str(uuid4()), 'kind': decision, 'label': label} for decision, label in [('confirm', 'Confirm'), ('cancel', 'Cancel')]]}
             connection.execute('''INSERT INTO agent_interactions(id,conversation_id,turn_id,kind,status,question,payload,created_at,expires_at)
@@ -288,6 +293,8 @@ def execute_rows(connection, source_turn, rows):
                     if target in args['_targets']:
                         effective['expected_revision'] = revision
                 result = routine_actions.execute(connection, operation, effective, row['id'])
+                from backend.services.notification_actions import attach
+                attach(connection, row, args, result)
                 updated[f"{kind}:{result['resource_id']}"] = result['after']['revision']
                 connection.execute("UPDATE agent_actions SET status='succeeded',result=? WHERE id=?", (json.dumps(result), row['id']))
                 connection.execute('RELEASE agent_action')
@@ -344,6 +351,8 @@ def execute_rows(connection, source_turn, rows):
             if operation == 'delete_item':
                 result['affected_reminder_revisions'] = {key: value for key, value in args['_targets'].items() if key.startswith('reminder:')}
                 result['affected_reminders_before'] = args['_cascade_before']
+            from backend.services.notification_actions import attach
+            attach(connection, row, args, result)
             status = 'succeeded'
             connection.execute('RELEASE agent_action')
         except Exception as exc:
@@ -440,6 +449,13 @@ def resolve(turn, args):
                         action['arguments'] = json.dumps(values)
                         connection.execute('UPDATE agent_actions SET arguments=? WHERE id=?', (action['arguments'], action['id']))
                 source = dict(connection.execute('SELECT * FROM chat_turns WHERE id=?', (row['turn_id'],)).fetchone())
+                if selection and selection.get('reminder_choices'):
+                    from backend.services.notification_actions import apply_choices
+                    from backend.notification_schemas import ConfirmReminder
+                    try:
+                        apply_choices(connection, rows, [ConfirmReminder.model_validate(choice) for choice in selection['reminder_choices']], source['timezone'])
+                    except (ValidationError, records.RecordConflict):
+                        return error('invalid_reminder', 'Review the reminder settings on the fixed confirmation.')
                 results = execute_rows(connection, source, rows)
             else:
                 for action in rows:

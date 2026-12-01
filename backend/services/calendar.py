@@ -13,8 +13,8 @@ from backend.services.calendar_google import gateway
 
 
 EVENT_FIELDS = ('id,etag,summary,description,location,start,end,status,transparency,attendees(self,responseStatus),htmlLink,'
-                'recurringEventId,recurrence,organizer(self),locked,eventType,extendedProperties')
-CALENDAR_FIELDS = 'id,summary,timeZone,accessRole,primary'
+                'recurringEventId,recurrence,organizer(self),locked,eventType,extendedProperties,reminders')
+CALENDAR_FIELDS = 'id,summary,timeZone,accessRole,primary,defaultReminders'
 
 
 def calendar_view(raw):
@@ -22,7 +22,10 @@ def calendar_view(raw):
             'access_role': raw.get('accessRole', 'none'), 'primary': raw.get('primary', False)}
 
 
-def event_view(raw, calendar_id):
+def event_view(raw, calendar_id, default_reminders=None):
+    reminders = raw.get('reminders', {})
+    uses_defaults = reminders.get('useDefault', 'reminders' not in raw)
+    configured = (bool(default_reminders) if default_reminders is not None else True) if uses_defaults else bool(reminders.get('overrides'))
     return {'id': raw['id'], 'calendar_id': calendar_id, 'etag': raw['etag'],
             'title': raw.get('summary', ''), 'description': raw.get('description'),
             'location': raw.get('location'), 'start': raw.get('start', {}), 'end': raw.get('end', {}),
@@ -30,7 +33,8 @@ def event_view(raw, calendar_id):
             'self_response_status': next((entry.get('responseStatus') for entry in raw.get('attendees', []) if entry.get('self')), None),
             'html_link': raw.get('htmlLink'),
             'recurring_event_id': raw.get('recurringEventId'),
-            'organizer_self': raw.get('organizer', {}).get('self', False)}
+            'organizer_self': raw.get('organizer', {}).get('self', False),
+            'google_reminders': reminders, 'google_alerts_configured': configured}
 
 
 def resolve_calendar(account_id, calendar_id):
@@ -83,7 +87,7 @@ def list_events(account_id, start, end, calendar_id=None, page_size=50, page_tok
         raw = api.call('events', 'list', calendarId=calendar['id'], timeMin=start.isoformat(), timeMax=end.isoformat(),
                        singleEvents=True, orderBy='startTime', showDeleted=False, maxResults=page_size,
                        pageToken=page_token, fields=f'items({EVENT_FIELDS}),nextPageToken,timeZone')
-        return {'events': [event_view(x, calendar['id']) for x in raw.get('items', []) if x.get('status') != 'cancelled'],
+        return {'events': [event_view(x, calendar['id'], calendar.get('defaultReminders', [])) for x in raw.get('items', []) if x.get('status') != 'cancelled'],
                 'next_page_token': raw.get('nextPageToken'), 'timezone': raw.get('timeZone')}
 
 
@@ -98,7 +102,7 @@ def get_event(account_id, event_id, calendar_id=None):
     chosen = resolve_calendar(account_id, calendar_id)
     with gateway(account_id) as (api, _):
         calendar = access(api, chosen)
-        return event_view(current_event(api, calendar['id'], event_id), calendar['id'])
+        return event_view(current_event(api, calendar['id'], event_id), calendar['id'], calendar.get('defaultReminders', []))
 
 
 def editable(raw):
@@ -194,7 +198,7 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
                     raw = current_event(api, cid, body['id'])
                     if raw.get('extendedProperties', {}).get('private', {}).get('dehazeOperation') != marker:
                         raise CalendarFailure(409, 'event_id_conflict', 'An unrelated event has this ID; no changes were made.') from None
-                result = event_view(raw, cid)
+                result = event_view(raw, cid, calendar.get('defaultReminders', []))
             else:
                 try:
                     raw = current_event(api, cid, event_id)
@@ -202,10 +206,12 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
                     if operation == 'delete' and recovering and error.status in (404, 410):
                         result = {'deleted': True, 'calendar_id': cid, 'event_id': event_id}
                         repository.finish(account_id, key, attempt, result)
+                        from backend.services.notifications import calendar_changed
+                        calendar_changed(account_id, cid, event_id)
                         return result
                     raise
                 if operation == 'update' and recovering and raw.get('extendedProperties', {}).get('private', {}).get('dehazeOperation') == marker:
-                    result = event_view(raw, cid)
+                    result = event_view(raw, cid, calendar.get('defaultReminders', []))
                 else:
                     editable(raw)
                     if raw['etag'] != etag:
@@ -218,13 +224,15 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
                         begin_mutation()
                         mutation_sent = True
                         result = event_view(api.call('events', 'patch', etag=etag, calendarId=cid, eventId=event_id,
-                                                    body=body, sendUpdates='none', fields=EVENT_FIELDS), cid)
+                                                    body=body, sendUpdates='none', fields=EVENT_FIELDS), cid, calendar.get('defaultReminders', []))
                     else:
                         begin_mutation()
                         mutation_sent = True
                         api.call('events', 'delete', etag=etag, calendarId=cid, eventId=event_id, sendUpdates='none')
                         result = {'deleted': True, 'calendar_id': cid, 'event_id': event_id}
             repository.finish(account_id, key, attempt, result)
+            from backend.services.notifications import calendar_changed
+            calendar_changed(account_id, cid, result.get('id') or result.get('event_id') or event_id)
             return result
         except Exception as error:
             # A timeout may follow a committed Google write. Keep its key/fingerprint for recovery.
