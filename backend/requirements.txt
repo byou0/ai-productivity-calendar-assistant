@@ -7,3 +7,4 @@ google-auth-oauthlib
 cryptography
 gcsa
 openai
+Pillow>=12,<14

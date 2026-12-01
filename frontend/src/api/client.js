@@ -49,6 +49,8 @@ export const api = {
   taskRecurrence: (id) => request(`/items/${id}/recurrence`),
   setTaskRecurrence: (id, body) => request(`/items/${id}/recurrence`, { method: 'PUT', body }),
   markTask: (id, body) => request(`/items/${id}/recurrence/occurrences`, { method: 'POST', body }),
+  extractScreenshot: (body, signal) => request('/screenshot-import/extract', { method: 'POST', body, signal }),
+  importTask: (body, timezone) => request(`/screenshot-import/tasks?timezone=${encodeURIComponent(timezone)}`, { method: 'POST', body }),
   conversations: (signal) => request('/chat/conversations', { signal }),
   createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
   promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),
