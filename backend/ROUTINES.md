@@ -55,21 +55,32 @@ editor conflict resolution and accurate Undo. Saving or removing recurrence
 clears independent deadline fields without changing historical rules or marks.
 An unchanged recurrence rule retains its existing ID and anchor.
 
-`GET /items/cleared` merges ordinary completed items with completed task marks,
-using the existing history rather than creating items. It accepts `query`, `type`,
-`timezone`, `limit` (1–100, default 50), and `offset` (0–5000), returning `records`,
-`has_more`, `limit`, `offset`, and `completed_this_week`. Ordinary creation ordering
-is retained; occurrence rows use their actual completion timestamp. The summary
-uses the user's Monday-start calendar week. Skipped/deleted marks and archived
-parents are excluded from the list. Narrow searches can reach older history.
+`GET /items/cleared` merges ordinary completed items with one recurring-task
+summary per parent ID, derived from completed marks across all rule versions.
+Matching parents are grouped before pagination, so occurrences cannot
+split one task across pages. It accepts `query`, `type`, `timezone`, `limit`
+(1-100, default 50), and `offset` (0-5000), returning `records`, `has_more`,
+`limit`, `offset`, and `completed_this_week`. Ordinary relative creation ordering
+is retained; groups sort by their latest actual completion, with stable ID ties.
+The weekly summary still counts work completed, not cards. Skipped/deleted marks
+and archived parents are excluded. A completed parent with occurrence history
+also appears only once.
 
-Occurrence rows have stable `occurrence:<mark_id>` identities and reference the
-current parent title/priority plus the original rule's scheduled date/time and
-actual completion timestamp. They offer View task rather than parent Reopen,
-Archive or Delete actions. Existing journaled occurrence Undo removes the row;
-manual history corrections are reflected on refresh. Recurrence edits do not
-rewrite historical scheduled dates. Explicit parent deletion still cascades
-history, as before.
+Grouped rows use `entry_kind: recurring_task`, `id: recurring-task:<item_id>`,
+`parent_item_id`, current `title`/`priority`, `completed_count`, latest
+`completed_at`, `recurrence_schedule`, and `recurrence_active`. When recurrence
+has been removed, the latest completed rule supplies a clearly historical cadence.
+`GET /items/{id}/recurrence/completions?limit=20&offset=0` pages completed marks
+only (limit 1-100, offset 0-5000), with original scheduled dates/times and actual
+completion timestamps. It returns `records`, `has_more`, `limit`, and `offset`.
+The existing date-range history API remains unchanged.
+
+Cleared cards expose View task and expandable completed history, without parent
+Reopen, Archive or Delete controls. Existing journaled occurrence Undo updates
+the count/latest date, removing the card only when no completions remain.
+History corrections are reflected on refresh; schedule edits do not rewrite
+historical scheduled dates. Explicit parent deletion still cascades history,
+as before. No records are merged, copied or removed by grouping.
 
 ```json
 {

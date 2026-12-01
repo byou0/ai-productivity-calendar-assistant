@@ -36,6 +36,7 @@ export const calendarApi = createCalendarApi(request)
 
 export const api = {
   cleared: (query, type, offset, signal) => request(`/items/cleared?${itemTimezone()}&query=${encodeURIComponent(query || '')}&offset=${offset}&limit=50${type && type !== 'all' ? `&type=${encodeURIComponent(type)}` : ''}`, { signal }),
+  taskCompletions: (id, offset = 0, signal) => request(`/items/${id}/recurrence/completions?limit=20&offset=${offset}`, { signal }),
   routines: (signal) => request('/routines', { signal }),
   routine: (id, signal) => request(`/routines/${id}`, { signal }),
   createRoutine: (body) => request('/routines', { method: 'POST', body }),

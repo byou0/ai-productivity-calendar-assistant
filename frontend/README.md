@@ -33,12 +33,24 @@ API server; a preview/deployment must also have an API connection configured.
   Shift+Enter for a newline; Manual uses Enter for a newline and Ctrl/Cmd+Enter to save.
 - Tasks offers All active, In Focus, On the Horizon, and Cleared filters. Inbox and
   Archive have dedicated views. Hash navigation supports browser back/forward.
+- Create Task beside the task-page heading opens the shared item editor. It supports
+  description, initial placement, priority, deadline and recurrence, with In Focus
+  as its initial placement. A recurring task is saved atomically with its schedule;
+  its occurrence supplies the effective deadline instead of an independent parent
+  deadline. Creation navigates to the saved task's section without a page reload.
+- Recurring-task checkboxes complete the outstanding or next scheduled occurrence,
+  including future occurrences. The parent stays active. Cleared shows one card
+  per recurring task, with cadence, latest completion, total completed count and
+  View task. Expand Completed history to page through original scheduled dates
+  and actual completion timestamps. Ordinary completed tasks remain individual.
+  A failed detail refresh does not discard a saved completion or block history
+  refresh. Ordinary-task completion/reopening keeps its existing behavior.
 - Newly completed tasks remain struck through until navigation, filter change, or
   refresh, so they can be unchecked immediately. Reopened tasks return to their
   last organized section, falling back to In Focus. Lists retain creation ordering.
 - Item details support editing, task/note conversion, movement, completion/reopening,
   archive/restore, deletion, original capture text and attached reminders.
-- Manual task entry starts in Thought Inbox. Its initial category is a starting
+- Manual Quick Capture task entry starts in Thought Inbox. Its initial category is a starting
   placement, without a manual pin. Later moves in Item details pin the chosen
   category through deadline edits. A small Reset to automatic action appears only
   for pinned tasks; save the edit to apply it. Automatic dated tasks move between

@@ -8,6 +8,7 @@ from backend.database import get_connection
 from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction, MarkEdit
 from backend.repositories import routines
 from backend.services.records import RecordConflict, RecordNotFound, DueConflict
+from backend.schemas import CompletedOccurrencePage
 
 router = APIRouter(tags=['routines'])
 
@@ -82,6 +83,13 @@ def routine_history(routine_id: int, start: date, end: date):
 @router.get('/items/{item_id}/recurrence/history')
 def task_history(item_id: int, start: date, end: date):
     return read_history('task', item_id, start, end)
+
+
+@router.get('/items/{item_id}/recurrence/completions', response_model=CompletedOccurrencePage)
+def completed_task_history(item_id: int, limit: int = Query(default=20, ge=1, le=100),
+                           offset: int = Query(default=0, ge=0, le=5000)):
+    from backend.repositories.cleared import completed_history
+    return call(completed_history, item_id, limit, offset)
 
 
 @router.post('/routines/{routine_id}/occurrences')

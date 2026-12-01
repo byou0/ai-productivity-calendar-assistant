@@ -152,8 +152,32 @@ class CompletedOccurrenceRead(BaseModel):
     archived_at: None = None
 
 
+class CompletedRecurringTaskRead(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str
+    entry_kind: Literal['recurring_task']
+    parent_item_id: int
+    title: str
+    type: Literal['task']
+    section: Literal['cleared']
+    priority: TaskPriority
+    completed_count: int = Field(ge=1)
+    recurrence_schedule: Schedule
+    recurrence_active: bool
+    completed_at: datetime
+    created_at: datetime
+    archived_at: None = None
+
+
+class CompletedOccurrencePage(BaseModel):
+    records: list[CompletedOccurrenceRead]
+    has_more: bool
+    limit: int
+    offset: int
+
+
 class ClearedPage(BaseModel):
-    records: list[ItemRead | CompletedOccurrenceRead]
+    records: list[ItemRead | CompletedRecurringTaskRead]
     has_more: bool
     limit: int
     offset: int

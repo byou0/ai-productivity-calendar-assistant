@@ -20,7 +20,7 @@ export default function ClearedList({ query = '', type = 'all', refreshKey = '',
     {state.data && <div className="progress-summary"><strong>{state.data.completed_this_week} completed this week</strong><p>Tasks and recurring occurrences. Week starts Monday.</p></div>}
     {state.error && <p className="inline-error" role="alert">{state.error} <button className="text-button" onClick={() => setRetry((value) => value + 1)}>Retry completed work</button></p>}
     {loading && <p role="status" className="field-hint">{state.data ? 'Refreshing completed work…' : 'Loading completed work…'}</p>}
-    {state.data && <ItemList {...listProps} title="Cleared" subtitle="Completed tasks and individual recurring occurrences." items={state.data.records} showSection emptyText={query ? 'No matching completed work.' : 'Completed work will appear here.'} />}
+    {state.data && <ItemList {...listProps} title="Cleared" subtitle="Completed tasks, with recurring work grouped by task." items={state.data.records} showSection emptyText={query ? 'No matching completed work.' : 'Completed work will appear here.'} />}
     {state.data && (offset > 0 || state.data.has_more) && <nav className="cleared-pagination" aria-label="Completed work pages">
       <button className="button secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
       <span className="field-hint">{state.data.records.length ? `${state.data.offset + 1}–${state.data.offset + state.data.records.length}` : 'No entries on this page'}</span>

@@ -10,7 +10,8 @@ import { recurrenceLabel, newScheduleFromDue, dueConflicts } from '../utils/recu
 import './RoutinesPage.css'
 import { organizationDraft } from '../utils/items'
 
-export default function ItemEditor({ item, initialType, onClose, onSave, onRecurrenceSaved, onDelete }) {
+export default function ItemEditor({ item, initialType, onClose, onSave, onCreate, onRecurrenceSaved, onDelete }) {
+  const creating = item.id == null
   const dialog = useRef(null)
   const editingRevision = useRef(item.revision)
   const submitting = useRef(false)
@@ -29,7 +30,10 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
   const [replaceDue, setReplaceDue] = useState(false)
   const [forcedConflict, setForcedConflict] = useState(false)
   const independentDue = item.stored_due || item
-  const dueConflict = Boolean(recurrence && (forcedConflict || dueConflicts(recurrence, independentDue)))
+  const recurrenceSeed = !creating ? independentDue
+    : schedule.mode === 'date' && schedule.date ? { due_date: schedule.date }
+      : schedule.mode === 'exact' && schedule.instant && !Number.isNaN(Date.parse(schedule.instant)) ? { due_at: schedule.instant } : {}
+  const dueConflict = Boolean(!creating && recurrence && (forcedConflict || dueConflicts(recurrence, independentDue)))
   const [archived, setArchived] = useState(Boolean(item.archived_at))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,6 +69,13 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
       if (recurrence && type !== 'task') throw new Error('Remove recurrence and save before converting this task to a note.')
       if (recurrence && section === 'cleared') throw new Error('Repeating tasks stay active. Complete their occurrence from the task list.')
       if (type === 'note' && section === 'cleared') throw new Error('Choose an active section for this note. Notes cannot be completed.')
+      if (creating) {
+        await onCreate({ title: title.trim(), description: description || null, type, section,
+          section_mode: 'automatic', priority,
+          ...(recurrence ? { recurrence_schedule: recurrence } : schedulePayload(schedule)) })
+        onClose()
+        return
+      }
       const typeChanged = type !== item.type
       const saved = await onSave(item.id, { title: title.trim(), description: description || null, type, ...(type === 'task' && priority !== (item.priority || 'normal') ? { priority } : {}), ...((sectionTouched || typeChanged) ? { section } : {}),
         ...(typeChanged && section !== 'cleared' && !sectionModeTouched ? { section_mode: 'manual' }
@@ -94,27 +105,27 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onRecur
   }
 
   return <dialog className="item-dialog" ref={dialog} aria-labelledby="item-detail-title" onCancel={(event) => { event.preventDefault(); close() }}>
-    <header className="dialog-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="item-detail-title">Item details</h2></div><button className="icon-button" onClick={close} disabled={busy} aria-label="Close item details"><Icon name="close" /></button></header>
+    <header className="dialog-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="item-detail-title">{creating ? 'Create Task' : 'Item details'}</h2></div><button className="icon-button" onClick={close} disabled={busy} aria-label={creating ? 'Close Create Task' : 'Close item details'}><Icon name="close" /></button></header>
     <div className="dialog-content">
       {item.section === 'inbox' && <div className="inbox-guidance"><Icon name="inbox" /><p>{initialType ? 'Review the suggested destination below. Nothing changes until you save.' : 'A thought can become a task, or a note worth keeping. You decide where it goes next.'}</p></div>}
       <form ref={formRef} onSubmit={save} onChange={() => { formRef.current.dataset.dirty = 'true' }}>
         <fieldset disabled={busy} className="plain-fieldset editor-fields">
           <label>Title<textarea rows={2} value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
           <label>Description<textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A little more context, if you need it…" /></label>
-          <div className="field-pair"><label>Save as<select value={type} onChange={(e) => setType(e.target.value)}><option value="note">Note</option><option value="task">Task</option></select></label><label>Place in<select value={section} onChange={(e) => { setSection(e.target.value); setSectionTouched(true); if (e.target.value !== 'cleared') setSectionMode('manual') }}>{Object.entries(sections).map(([key, label]) => <option key={key} value={key} disabled={type === 'note' && key === 'cleared'}>{label}</option>)}</select></label></div>
+          <div className="field-pair">{!creating && <label>Save as<select value={type} onChange={(e) => setType(e.target.value)}><option value="note">Note</option><option value="task">Task</option></select></label>}<label>Place in<select value={section} onChange={(e) => { setSection(e.target.value); setSectionTouched(true); if (e.target.value !== 'cleared') setSectionMode('manual') }}>{Object.entries(sections).map(([key, label]) => <option key={key} value={key} disabled={key === 'cleared' && (type === 'note' || creating)}>{label}</option>)}</select></label></div>
           {type === 'note' && section === 'cleared' && <p className="inline-error" role="alert">Choose an active section for this note. Notes cannot be completed.</p>}
-          {type === 'task' && sectionMode === 'manual' && <small>Manually placed · <button type="button" className="text-button" onClick={() => {
+          {!creating && type === 'task' && sectionMode === 'manual' && <small>Manually placed · <button type="button" className="text-button" onClick={() => {
             setSectionMode('automatic'); setSectionModeTouched(true); formRef.current.dataset.dirty = 'true'
           }}>Reset to automatic</button></small>}
           {recurrence || item.recurrence?.schedule ? <p className="field-hint">{recurrence ? 'Occurrence deadlines come from the repeat schedule below, not a separate parent deadline.' : 'Removing recurrence leaves this task without a deadline. You can add a new deadline afterward.'}</p> : <ScheduleFields value={schedule} onChange={setSchedule} />}
           {type === 'task' && <PriorityField value={priority} onChange={setPriority} />}
-          {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} initialSchedule={newScheduleFromDue(independentDue)} />{dueConflict && <label className="checkbox-label"><input type="checkbox" required checked={replaceDue} onChange={(event) => setReplaceDue(event.target.checked)} />Use recurrence instead of the one-time deadline{scheduleLabel(independentDue) ? ` (${scheduleLabel(independentDue)})` : ''}.</label>}{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
-          <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>
+          {type === 'task' && <><RecurrenceFields value={recurrence} onChange={setRecurrence} initialSchedule={newScheduleFromDue(recurrenceSeed)} />{dueConflict && <label className="checkbox-label"><input type="checkbox" required checked={replaceDue} onChange={(event) => setReplaceDue(event.target.checked)} />Use recurrence instead of the one-time deadline{scheduleLabel(independentDue) ? ` (${scheduleLabel(independentDue)})` : ''}.</label>}{item.recurrence && <small>{recurrenceLabel(item.recurrence)} · Completing records one occurrence; the task stays active.</small>}</>}
+          {!creating && <label className="checkbox-label"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Keep in Archive</label>}
           {error && <p role="alert" className="inline-error">{error}</p>}
-          <div className="form-actions"><button className="text-button danger" type="button" onClick={remove}>Delete item</button><button className="button secondary" type="button" onClick={close}>Cancel</button><button className="button primary" type="submit" disabled={!title.trim() || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : 'Save changes'}<Icon name="check" size={15} /></button></div>
+          <div className="form-actions">{!creating && <button className="text-button danger" type="button" onClick={remove}>Delete item</button>}<button className="button secondary" type="button" onClick={close}>Cancel</button><button className="button primary" type="submit" disabled={!title.trim() || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? 'Create Task' : 'Save changes'}<Icon name="check" size={15} /></button></div>
         </fieldset>
       </form>
-      <ReminderList item={item} />
+      {!creating && <ReminderList item={item} />}
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
     </div>
   </dialog>

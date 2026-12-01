@@ -60,6 +60,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState(null)
+  const [creatingTask, setCreatingTask] = useState(false)
   const [editorType, setEditorType] = useState(null)
   const [calendarTarget, setCalendarTarget] = useState(null)
   const [routineTarget, setRoutineTarget] = useState(null)
@@ -136,6 +137,14 @@ export default function App() {
       : [saved, ...current]))
   }
 
+  async function createTask(body) {
+    const saved = await api.createItem(body)
+    upsert(saved)
+    navigate('tasks', ['in_focus', 'on_horizon'].includes(saved.section) ? saved.section : 'all')
+    setNotice({ message: `Created task: ${saved.title}.`, itemId: saved.id })
+    return saved
+  }
+
   function openCalendar(event) {
     setCalendarTarget(event ? { id: event.id, calendarId: event.calendar_id } : null)
     navigate('calendar')
@@ -161,7 +170,7 @@ export default function App() {
   }
 
   async function openClearedItem(item) {
-    if (item.entry_kind !== 'recurring_occurrence') { openItem(item); return }
+    if (item.entry_kind !== 'recurring_task') { openItem(item); return }
     try {
       const parent = await api.item(item.parent_item_id)
       upsert(parent); openItem(parent)
@@ -202,11 +211,20 @@ export default function App() {
     setBusyIds((current) => new Set(current).add(item.id)); setError('')
     try {
       if (item.recurrence?.schedule && !item.completed_at) {
-        const target = item.recurrence.completion_target || item.recurrence.outstanding
+        const current = await api.taskRecurrence(item.id)
+        // Keep the exact occurrence the user saw. A stale click must not silently
+        // complete the following occurrence; the backend validates this target.
+        const shown = item.recurrence.completion_target || item.recurrence.outstanding
+        const target = shown || current.completion_target || current.outstanding
         if (!target) throw new Error('No occurrence is available. Open the task to check its schedule.')
-        await api.markTask(item.id, markPayload(item.recurrence, 'completed', `complete:${target.rule_id}:${target.occurrence_date}`))
-        upsert(await api.item(item.id))
+        const record = shown ? item.recurrence : current
+        await api.markTask(item.id, { ...markPayload({ ...record, completion_target: target }, 'completed', `complete:${record.revision}:${target.rule_id}:${target.occurrence_date}`), rule_id: target.rule_id, occurrence_date: target.occurrence_date })
+        // Completion is already persisted. Invalidate history even if the detail
+        // refresh below fails, so Cleared cannot stay stale after a successful POST.
+        setRetry((value) => value + 1)
         setNotice({ message: 'Occurrence completed. This repeating task stays active.' })
+        try { upsert(await api.item(item.id)) }
+        catch (failure) { throw new Error(`Occurrence completed, but its task could not be refreshed: ${failure.message}`, { cause: failure }) }
       } else await updateItem(item.id, completionPatch(item, retainedCompletions))
     }
     catch (error) { setError(error.message) }
@@ -289,7 +307,7 @@ export default function App() {
     <div className="app-main">
       <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right">{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder="Search this view…" value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
       <main className={`workspace-content ${page === 'chat' ? 'workspace-chat' : ''}`}>
-        <div className="page-heading"><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
+        <div className={`page-heading ${page === 'tasks' || page === 'section' ? 'task-page-heading' : ''}`}><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{(page === 'tasks' || page === 'section') && <button className="button primary" onClick={() => setCreatingTask(true)}>Create Task</button>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
         <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         </div>
@@ -318,6 +336,7 @@ export default function App() {
         {page === 'routines' && <RoutinesPage initialTarget={routineTarget} onTargetHandled={setRoutineTarget} showCreateButton={false} />}
       </main>
     </div>
+    {creatingTask && <ItemEditor item={{ title: '', description: null, type: 'task', section: 'in_focus', section_mode: 'automatic', priority: 'normal' }} onClose={() => setCreatingTask(false)} onCreate={createTask} />}
     {selected && <ItemEditor key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onRecurrenceSaved={upsert} onDelete={deleteItem} />}
   </div>
 }
