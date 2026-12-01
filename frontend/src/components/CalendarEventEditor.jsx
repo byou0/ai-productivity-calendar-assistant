@@ -3,11 +3,11 @@ import { calendarApi } from '../api/client'
 import { browserZone, calendarError, eventForm, eventPayload, localCandidates, shouldRetainOperation } from '../utils/calendar'
 import Icon from './Icon'
 
-export default function CalendarEventEditor({ accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError }) {
+export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError }) {
   const dialog = useRef(null)
   const busyRef = useRef(false)
   const [current, setCurrent] = useState(event)
-  const [form, setForm] = useState(() => pending?.form || eventForm(event, day))
+  const [form, setForm] = useState(() => pending?.form || initialForm || eventForm(event, day))
   const [calendarId, setCalendarId] = useState(pending?.calendarId || calendar.id)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,8 +50,8 @@ export default function CalendarEventEditor({ accountId, calendar, calendars, ev
     if (busyRef.current || Date.now() < retryAfter) return
     busyRef.current = true; setBusy(true); setError('')
     // Save intent before HTTP, retaining the exact key/body/ETag through lost replies and reloads.
-    onPending(operation)
     try {
+      onPending(operation)
       const result = await calendarApi.write(accountId, operation)
       onPending(null)
       onSaved(result, operation.kind)

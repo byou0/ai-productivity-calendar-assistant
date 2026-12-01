@@ -35,6 +35,8 @@ async function request(path, { signal, method = 'GET', body, headers = {}, crede
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  extractScreenshot: (body, signal) => request('/screenshot-import/extract', { method: 'POST', body, signal }),
+  importTask: (body, timezone) => request(`/screenshot-import/tasks?timezone=${encodeURIComponent(timezone)}`, { method: 'POST', body }),
   conversations: (signal) => request('/chat/conversations', { signal }),
   createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
   promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),
