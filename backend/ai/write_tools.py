@@ -5,7 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from backend.schemas import ItemCreate, ScheduledReminderCreate
 from backend.ai.context import compact_schema
 from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, Schedule
-from datetime import date
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
 from pydantic.json_schema import SkipJsonSchema
 
 
@@ -26,7 +27,45 @@ class Action(StrictModel):
     assumptions: list[Assumption] = Field(max_length=12)
 
 
+class AgentSchedule(Schedule):
+    """Normalize redundant model representations, without changing recurrence semantics."""
+    @model_validator(mode='before')
+    @classmethod
+    def canonical_schedule(cls, value):
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        try:
+            start = date.fromisoformat(str(value.get('start_date')))
+        except ValueError:
+            return value  # The regular date validator reports the invalid field.
+        if value.get('frequency') == 'weekly' and value.get('weekdays'):
+            days = value['weekdays']
+            if days == [start.weekday()] and not isinstance(days[0], bool):
+                value['weekdays'] = []
+            else:
+                raise ValueError('weekdays must be [] for weekly recurrence, or one weekday matching start_date (Monday=0). Use frequency=weekdays for selected days.')
+        raw_time = value.get('scheduled_time')
+        if isinstance(raw_time, str):
+            try:
+                try:
+                    parsed = time.fromisoformat(raw_time)
+                except ValueError:
+                    raise ValueError('scheduled_time must be a valid local HH:MM or HH:MM:SS time.') from None
+                if parsed.tzinfo:
+                    zone = ZoneInfo(value.get('timezone', 'UTC'))
+                    wall = datetime.combine(start, parsed.replace(tzinfo=None))
+                    matches = [wall.replace(tzinfo=zone, fold=fold) for fold in (0, 1)]
+                    if not any(instant.utcoffset() == parsed.utcoffset() and instant.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) == wall for instant in matches):
+                        raise ValueError('scheduled_time offset must match timezone on start_date; use local HH:MM without an offset.')
+                    value['scheduled_time'] = parsed.replace(tzinfo=None).isoformat()
+            except (KeyError, TypeError):
+                pass  # Preserve regular timezone/time validation.
+        return value
+
+
 class AgentItemCreate(ItemCreate):
+    recurrence_schedule: AgentSchedule | None = None
     # Priority is manual metadata, never a model-facing action parameter.
     priority: SkipJsonSchema[Literal['normal']] = 'normal'
     notification: SkipJsonSchema[None] = None
@@ -112,6 +151,7 @@ class Resolve(StrictModel):
 
 
 class AgentRoutineCreate(RoutineCreate):
+    schedule: AgentSchedule | None = None
     notification: SkipJsonSchema[None] = None
 
 
@@ -126,7 +166,7 @@ class RoutineTarget(Action):
 
 class RoutineChange(StrictModel):
     field: Literal['title', 'description', 'schedule', 'paused', 'show_in_overview']
-    value: str | bool | Schedule | None
+    value: str | bool | AgentSchedule | None
 
 
 class UpdateRoutine(RoutineTarget):
@@ -148,7 +188,7 @@ class MarkRoutine(RoutineTarget):
 
 
 class TaskRecurrence(ItemTarget):
-    schedule: Schedule | None
+    schedule: AgentSchedule | None
     replace_existing_due: bool = False
 
 

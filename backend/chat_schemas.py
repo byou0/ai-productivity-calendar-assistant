@@ -119,6 +119,7 @@ class InteractionBlock(ChatModel):
     known_intent: str | None = None
     missing_fields: list[str] = []
     preview: list[dict] = []
+    invalid_items: list[dict] = []
 
 
 class AssistantTurn(ChatModel):

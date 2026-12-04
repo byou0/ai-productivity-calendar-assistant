@@ -16,12 +16,27 @@ Tool-call/iteration limits remain unchanged; planning output allows 6,000 tokens
 to accommodate a bounded structured batch. Requests beyond the batch bound must
 be narrowed explicitly rather than silently truncated.
 
-Validation and staging complete before any resource creation. Staging uses one
-SQLite transaction. Confirmed local creations and attached reminder choices use
+Validation and staging complete before any resource creation. Each proposal is
+validated independently: rejected proposals include the item key/title, field
+path, and validation reason. Valid proposals remain in a fixed confirmation with
+the rejected-item list clearly excluded. No partial batch is automatically
+executed. Cancel the preview to correct rejected items in a revised submission,
+or confirm only the displayed valid set. OCR retains invalid extracted recurrence
+data in its description/warnings for correction rather than losing valid neighbors.
+Staging uses one SQLite transaction with per-proposal savepoints.
+Confirmed local creations and attached reminder choices use
 a batch savepoint: a local failure rolls back all local creations and prevents
 dispatching queued Calendar writes. Existing per-action results, revisions,
 action IDs and Undo remain authoritative. Existing non-batch execution semantics
 are unchanged.
+
+AI/OCR schedule adapters normalize two redundant representations only when they
+agree with the authoritative schedule: a weekly singleton weekday matching
+`start_date` becomes `[]`, and a time offset matching the IANA timezone on that
+date becomes local wall-clock time. Conflicting weekdays/offsets and nonexistent
+local times are rejected. The canonical manual schedule contract is unchanged:
+weekly follows `start_date`, only selected-weekday rules use `weekdays`, and
+`scheduled_time` has no offset. Recurrence still follows IANA daylight saving.
 
 Google writes execute **after** the local commit, through the existing service,
 conflict checks, ETags and deterministic idempotency keys. A Google failure can

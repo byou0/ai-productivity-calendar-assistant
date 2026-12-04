@@ -82,6 +82,7 @@ def interaction_block(row):
     return {'type': 'interaction', 'interaction_id': row['id'], 'kind': row['kind'],
             'status': row['status'], 'question': row['question'], 'controls': payload.get('controls', []),
             'known_intent': payload.get('known_intent'), 'missing_fields': payload.get('missing_fields', []),
+            'invalid_items': payload.get('invalid_items', []),
             'preview': payload.get('preview', [])}
 
 
@@ -109,7 +110,11 @@ def stage(turn, operation, arguments, *, connection=None, prepared=None):
     model = write_tools.MODELS.get(operation) or calendar_tools.WRITES[operation]
     try:
         parsed = model.model_validate_json(arguments)
-    except (ValidationError, ValueError):
+    except ValidationError as failure:
+        result = error('invalid_arguments', 'Correct the listed fields. No action was staged or executed.')
+        result['invalid_fields'] = [{'path': list(issue['loc']), 'reason': issue['msg'], 'code': issue['type']} for issue in failure.errors(include_input=False, include_context=False)[:10]]
+        return result
+    except ValueError:
         return error('invalid_arguments', 'Use the documented write fields and valid schedules. No action executed.')
     if operation == 'request_clarification':
         return clarify(turn, parsed)
@@ -251,6 +256,7 @@ def finalize_workspace(turn):
         if risky:
             identifier = str(uuid4())
             payload = {'action_ids': [row['id'] for row in rows], 'preview': [preview(row, turn['timezone']) for row in rows],
+                       'invalid_items': next((json.loads(row['arguments'])['_batch_invalid'] for row in rows if json.loads(row['arguments']).get('_batch_invalid')), []),
                        'known_intent': 'Execute the fixed, validated action preview.', 'missing_fields': [],
                        'controls': [{'id': str(uuid4()), 'kind': decision, 'label': label} for decision, label in [('confirm', 'Confirm'), ('cancel', 'Cancel')]]}
             connection.execute('''INSERT INTO agent_interactions(id,conversation_id,turn_id,kind,status,question,payload,created_at,expires_at)

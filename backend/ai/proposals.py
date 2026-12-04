@@ -74,6 +74,11 @@ class CreationBatch(StrictModel):
         return self
 
 
+class BatchSubmission(StrictModel):
+    """Transport bound only; validate each proposal independently in the service."""
+    proposals: list[dict] = Field(min_length=1, max_length=20)
+
+
 def strict_schema(schema):
     schema.pop('default', None)
     if schema.get('type') == 'object':
