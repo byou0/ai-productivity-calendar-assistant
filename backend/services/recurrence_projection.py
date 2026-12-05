@@ -9,7 +9,7 @@ from backend.recurrence_schemas import Schedule
 def describe_state(kind, row, rules, marks):
     ident = row['id']
     active = next((rule for rule in rules if rule['valid_until'] is None), None)
-    schedule = Schedule.model_validate(active['schedule']) if isinstance(active['schedule'], dict) else Schedule.model_validate_json(active['schedule']) if active else None
+    schedule = (Schedule.model_validate(active['schedule']) if isinstance(active['schedule'], dict) else Schedule.model_validate_json(active['schedule'])) if active else None
     current = recurrence.now()
     last = max((mark['marked_at'] for mark in marks if mark['status']=='completed' and not mark.get('deleted_at')), default=None)
     outstanding = None

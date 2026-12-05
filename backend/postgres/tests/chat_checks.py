@@ -163,7 +163,7 @@ class ChatChecks:
         def ask(h,z,t,execute):
             result = json.loads(execute(SimpleNamespace(name='find_items',arguments=json.dumps({'query':'Homework','type':'task','status':'open','archive':'active','order':'deadline'}),call_id=str(uuid4()))))
             self.assertEqual([row['title'] for row in result['data']['records']],['Homework one','Homework two'])
-            unsupported = json.loads(execute(SimpleNamespace(name='create_routine',arguments='{}',call_id=str(uuid4()))))
+            unsupported = json.loads(execute(SimpleNamespace(name='create_calendar_event',arguments='{}',call_id=str(uuid4()))))
             self.assertEqual(unsupported['error']['code'],'feature_unavailable')
             payload = {'question':'Which homework?','known_intent':'Complete homework','missing_fields':['item_id'],'candidate_item_ids':[row['id'] for row in result['data']['records']],
                        'candidate_reminder_ids':[],'candidate_routine_ids':[],'suggestions':['First','Second']}
@@ -266,7 +266,8 @@ class ChatChecks:
         self.assertEqual(response.json()['status'],'succeeded',response.text)
         names = {tool['name'] for tool in sdk.return_value.__enter__.return_value.responses.create.call_args.kwargs['tools']}
         self.assertIn('create_item',names); self.assertIn('find_items',names)
-        self.assertFalse(names & {'create_routine','create_calendar_event','create_reminder','delete_item'})
+        self.assertIn('create_routine',names); self.assertIn('create_reminder',names)
+        self.assertFalse(names & {'create_calendar_event','delete_item'})
 
     def test_chat_expired_confirmation_cannot_execute(self):
         cid,_,question,_ = self.planned()

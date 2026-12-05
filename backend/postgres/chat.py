@@ -7,12 +7,12 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from backend.ai import provider, read_tools, context, proposals
 from backend.organization import organization_context
-from backend.postgres import items
+from backend.postgres import items, scheduling, reminders
 from backend.postgres.conversations import Conversations, plain, conflict
 from backend.postgres.actions import Actions, WRITES, error
 from backend.repositories.conversations import error_envelope
 
-READS = {'find_items','get_item','get_capture'}
+READS = set(read_tools.MODELS)
 ALLOWED = READS | WRITES | {'propose_creation_batch'}
 
 
@@ -26,46 +26,54 @@ class Chat:
         args = read_tools.MODELS[name].model_validate_json(arguments)
         if name=='get_item': return {'ok':True,'data':items.retrieve(self.pool,self.user,args.item_id,zone)}
         with self.store.transaction() as conn:
+            if name=='get_routine': return {'ok':True,'data':scheduling.describe(conn,self.user,'routine',args.routine_id)}
+            if name=='get_task_recurrence': return {'ok':True,'data':scheduling.describe(conn,self.user,'task',args.item_id)}
+            if name=='get_reminder': return {'ok':True,'data':items.wire(reminders.get(conn,self.user,args.reminder_id))}
+            if name=='list_reminders':
+                rows=reminders.listing(conn,self.user,args.item_id)
+                if args.status!='all': rows=[row for row in rows if row['status']==args.status]
+                return {'ok':True,'data':{'records':rows[args.offset:args.offset+args.limit],'has_more':len(rows)>args.offset+args.limit,'limit':args.limit,'offset':args.offset}}
+            if name=='find_routines':
+                query='SELECT id FROM app.routines WHERE owner_id=%s'; values=[self.user.id]
+                if args.query:
+                    literal=args.query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+                    query+=" AND (title ILIKE %s OR coalesce(description,'') ILIKE %s)"; values.extend(['%'+literal+'%']*2)
+                rows=conn.execute(query+' ORDER BY created_at DESC,id DESC LIMIT %s OFFSET %s',(*values,args.limit+1,args.offset)).fetchall()
+                return {'ok':True,'data':{'records':[scheduling.describe(conn,self.user,'routine',row['id']) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}
             if name=='get_capture':
                 capture = conn.execute('SELECT * FROM app.captures WHERE owner_id=%s AND id=%s',(self.user.id,args.capture_id)).fetchone()
                 if not capture: return error('not_found','The capture is unavailable.')
                 rows = conn.execute('SELECT * FROM app.items WHERE owner_id=%s AND capture_id=%s ORDER BY id LIMIT %s OFFSET %s',(self.user.id,args.capture_id,args.limit+1,args.offset)).fetchall()
-                return {'ok':True,'data':{'capture':items.wire(capture),'items':{'records':[items.view(row,zone) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}}
-            if args.has_reminders is not None: return error('feature_unavailable','Reminder-based retrieval is not migrated.')
-            today,window,_ = organization_context(zone)
-            values = [zone,today+timedelta(days=window),self.user.id]
-            clauses = []
-            if args.archive!='all': clauses.append('archived_at IS '+('NOT NULL' if args.archive=='archived' else 'NULL'))
-            if args.status!='all': clauses.append('completed_at IS '+('NOT NULL' if args.status=='completed' else 'NULL'))
-            for field,value in (('effective_section',args.section),('type',args.type)):
-                if value is not None: clauses.append(field+'=%s'); values.append(value)
+                return {'ok':True,'data':{'capture':items.wire(capture),'items':{'records':[items.view(items.get(conn,self.user,row['id']),zone) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}}
+            # Project recurrence before applying dates/sections and pagination, so all
+            # consumers use the same authoritative occurrence selection.
+            from datetime import datetime,date,timezone
+            from zoneinfo import ZoneInfo
+            values=[self.user.id]; query='SELECT app.items.*, EXISTS(SELECT 1 FROM app.recurrence_rules r WHERE r.owner_id=app.items.owner_id AND r.item_id=app.items.id AND r.valid_until IS NULL) AS unsupported_recurrence FROM app.items WHERE owner_id=%s'
+            if args.archive!='all': query+=' AND archived_at IS '+('NOT NULL' if args.archive=='archived' else 'NULL')
+            if args.status!='all': query+=' AND completed_at IS '+('NOT NULL' if args.status=='completed' else 'NULL')
+            if args.type: query+=' AND type=%s';values.append(args.type)
             if args.query:
-                text = args.query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
-                clauses.append("(title ILIKE %s OR coalesce(description,'') ILIKE %s)"); values.extend(['%'+text+'%']*2)
-            if args.due_from or args.due_through:
-                lower,upper = read_tools.local_bounds(args.due_from,args.due_through,zone)
-                dates,instants,windows = [],[],[]
-                for field,op,value in [('due_date','>=',args.due_from),('due_date','<=',args.due_through)]:
-                    if value: dates.append(field+op+'%s'); values.append(value)
-                for op,value in [('>=',lower),('<',upper)]:
-                    if value: instants.append('due_at'+op+'%s'); values.append(value)
-                for field,op,value in [('due_window_end','>=',args.due_from),('due_window_start','<=',args.due_through)]:
-                    if value: windows.append(field+op+'%s'); values.append(value)
-                clauses.append('(('+' AND '.join(dates)+') OR ('+' AND '.join(instants)+') OR ('+' AND '.join(windows)+'))')
-            ordering = 'created_at DESC,id DESC'
+                literal=args.query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+                query+=" AND (title ILIKE %s OR coalesce(description,'') ILIKE %s)";values.extend(['%'+literal+'%']*2)
+            if args.has_reminders is not None:
+                query+=(' AND EXISTS' if args.has_reminders else ' AND NOT EXISTS')+'(SELECT 1 FROM app.reminders r WHERE r.owner_id=app.items.owner_id AND r.item_id=app.items.id)'
+            records=[]
+            for source in conn.execute(query+' ORDER BY created_at DESC,id DESC',values).fetchall():
+                row=items.view(items.get(conn,self.user,source['id']) if source.get('unsupported_recurrence') else source,zone)
+                if args.section and row['section']!=args.section: continue
+                if args.due_from or args.due_through:
+                    day=row['due_date'] or (datetime.fromisoformat(row['due_at']).astimezone(ZoneInfo(zone)).date().isoformat() if row['due_at'] else None)
+                    lower=day or row['due_window_start'];upper=day or row['due_window_end']
+                    if not lower or not upper or args.due_from and upper<args.due_from.isoformat() or args.due_through and lower>args.due_through.isoformat(): continue
+                records.append(row)
             if args.order=='deadline':
-                ordering = 'coalesce(due_at,due_date::timestamp AT TIME ZONE %s,due_window_start::timestamp AT TIME ZONE %s) ASC NULLS LAST,created_at DESC,id DESC'
-                values.extend([zone,zone])
-            query = '''WITH projected AS (SELECT i.*, EXISTS(SELECT 1 FROM app.recurrence_rules r WHERE r.owner_id=i.owner_id AND r.item_id=i.id AND r.valid_until IS NULL) AS unsupported_recurrence,
-                CASE WHEN completed_at IS NOT NULL THEN 'cleared'
-                     WHEN type<>'task' OR section_mode='manual' OR section NOT IN ('in_focus','on_horizon') THEN section
-                     WHEN coalesce(due_date,(due_at AT TIME ZONE %s)::date) IS NULL THEN section
-                     WHEN coalesce(due_date,(due_at AT TIME ZONE %s)::date)<=%s THEN 'in_focus' ELSE 'on_horizon' END AS effective_section
-                FROM app.items i WHERE owner_id=%s) SELECT * FROM projected'''
-            values.insert(1,zone)
-            query += (' WHERE '+' AND '.join(clauses) if clauses else '')+' ORDER BY '+ordering+' LIMIT %s OFFSET %s'
-            rows = conn.execute(query,(*values,args.limit+1,args.offset)).fetchall()
-            return {'ok':True,'data':{'records':[items.view(row,zone) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}
+                def deadline(row):
+                    if row['due_at']: return datetime.fromisoformat(row['due_at']).timestamp()
+                    day=row['due_date'] or row['due_window_start']
+                    return datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(zone)).timestamp() if day else float('inf')
+                records.sort(key=deadline)
+            return {'ok':True,'data':{'records':records[args.offset:args.offset+args.limit],'has_more':len(records)>args.offset+args.limit,'limit':args.limit,'offset':args.offset}}
 
     def process(self, turn, claimed):
         if not claimed: return self.store.get_turn(turn['conversation_id'],turn['id'])
@@ -82,14 +90,15 @@ class Chat:
                     elif call.name in READS: result = self.read(call.name,call.arguments,turn['timezone'])
                     elif call.name=='propose_creation_batch':
                         batch = proposals.CreationBatch.model_validate_json(call.arguments)
-                        if any(proposal.operation!='create_item' or proposal.item.item.recurrence_schedule or proposal.scheduled_window for proposal in batch.proposals):
-                            result = error('feature_unavailable','Only batches of ordinary items are migrated. No batch proposals were staged.')
+                        if any(proposal.operation not in ('create_item','create_routine','create_reminder') or proposal.scheduled_window for proposal in batch.proposals):
+                            result = error('feature_unavailable','Only workspace task/note/routine batches are migrated. Calendar and scheduled time windows are unavailable; no proposals staged.')
                         else:
                             results = []
                             for proposal in batch.proposals:
-                                payload = proposal.item.model_dump(mode='json'); payload['item'].pop('priority',None); payload['item'].pop('notification',None)
+                                payload = proposal.action().model_dump(mode='json')
+                                if proposal.operation=='create_item': payload['item'].pop('priority',None); payload['item'].pop('notification',None)
                                 payload['scope'] = 'broad'
-                                results.append(self.actions.stage(turn,'create_item',json.dumps(payload)))
+                                results.append(self.actions.stage(turn,proposal.operation,json.dumps(payload)))
                             result = {'ok':all(value.get('ok') for value in results),'actions':results}
                             if result['ok']: self.actions.finalize(turn)
                             else:
@@ -110,7 +119,7 @@ class Chat:
                 return context.tool_result(encoded)
             execute.write_enabled = True
             execute.allowed_tools = ALLOWED
-            execute.capabilities = 'PostgreSQL ordinary tasks/notes and captures only. Routines, recurrence, reminders, notifications, Calendar, OCR, deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
+            execute.capabilities = 'PostgreSQL tasks/notes, captures, recurring tasks, scheduled/passive routines, and attached reminders are available. Notification delivery, Calendar, OCR, item deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
             execute.finalize = lambda: self.actions.finalize(turn)
             with self.store.transaction() as conn:
                 state = self.store.fenced(conn,turn)

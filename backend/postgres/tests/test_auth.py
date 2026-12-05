@@ -71,7 +71,7 @@ class AuthTests(unittest.TestCase):
 
     def test_unmigrated_routes_never_use_legacy_database(self):
         with TestClient(create_app(pool=object())) as client, patch('backend.database.get_connection', side_effect=AssertionError('SQLite fallback')):
-            response = client.get('/routines', headers={'Authorization':'Bearer '+token(self.key)})
+            response = client.get('/calendar/status', headers={'Authorization':'Bearer '+token(self.key)})
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json()['detail']['code'], 'repository_not_migrated')
 
@@ -96,3 +96,12 @@ class AuthTests(unittest.TestCase):
                 'client_message_id':str(uuid4()),'text':'Synthetic message','timezone':'UTC'})
         self.assertEqual(response.status_code,503)
         self.assertNotIn('synthetic outage',response.text)
+
+    def test_scheduling_undo_conflict_returns_409(self):
+        from backend.auth import CurrentUser
+        from backend.postgres.actions import Actions
+        from backend.services.records import RecordConflict
+        app=create_app(pool=object(),verifier=lambda:CurrentUser(uuid4()))
+        with patch.object(Actions,'undo',side_effect=RecordConflict('The schedule changed.')),TestClient(app) as client:
+            result=client.post('/chat/conversations/'+str(uuid4())+'/actions/'+str(uuid4())+'/undo',json={'request_id':str(uuid4())})
+        self.assertEqual(result.status_code,409)

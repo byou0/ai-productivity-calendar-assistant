@@ -9,12 +9,12 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from backend.ai import write_tools
 from backend.schemas import ItemUpdate
-from backend.postgres import items
+from backend.postgres import items, scheduling, reminders, scheduling_actions
 from backend.postgres.conversations import plain, now, conflict
 from backend.services.actions import action_block
 from backend.services.records import RecordConflict
 
-WRITES = {'create_item','update_item','request_clarification','resolve_interaction'}
+WRITES = {'create_item','update_item','request_clarification','resolve_interaction'} | scheduling_actions.OPERATIONS
 
 
 def error(code, message): return {'ok':False,'error':{'code':code,'message':message}}
@@ -34,10 +34,15 @@ class Actions:
         if result:
             result = dict(result)
             for key in ('before','after'):
-                if result.get(key): result[key] = items.view(result[key])
+                if result.get(key) and row['operation'] in ('create_item','update_item'): result[key] = items.view(result[key])
+        if result and result.get('recurrence_kind')=='task':
+            for key,saved in [('before',result.get('recurrence_before')),('after',result.get('recurrence_after'))]:
+                if saved: result[key]=scheduling_actions.scheduling_view(saved,'task')
         values['arguments'] = json.dumps(values['arguments'])
         values['result'] = json.dumps(result) if result else None
-        return action_block(values)
+        block = action_block(values)
+        if row['operation']=='delete_reminder': block['controls'] = []
+        return block
 
     def interaction(self, row):
         payload = row['payload']
@@ -70,12 +75,14 @@ class Actions:
     def stage(self, turn, name, arguments):
         if name not in WRITES: return error('feature_unavailable','That operation is not migrated. No changes were made.')
         try: args = write_tools.MODELS[name].model_validate_json(arguments)
-        except (ValidationError,ValueError): return error('invalid_arguments','Use the documented ordinary-item fields, types and schedules.')
+        except ValidationError as failure:
+            result=error('invalid_arguments','Correct the listed fields before restaging; nothing was saved.')
+            result['invalid_fields']=[{'path':list(issue['loc']),'reason':issue['msg'],'code':issue['type']} for issue in failure.errors(include_input=False,include_context=False)[:10]]
+            return result
+        except ValueError: return error('invalid_arguments','Use the documented scheduling and item fields.')
         if name=='request_clarification': return self.clarify(turn,args)
         if name=='resolve_interaction': return self.resolve(turn,args)
         payload = args.model_dump(mode='json')
-        if name=='create_item' and args.item.recurrence_schedule:
-            return error('feature_unavailable','Recurring tasks are not migrated. No item was staged.')
         if name=='update_item':
             try: ItemUpdate.model_validate(write_tools.changes_dict(args.changes))
             except ValueError: return error('invalid_arguments','Use unique, valid item changes.')
@@ -91,6 +98,16 @@ class Actions:
                 current = items.get(conn,self.user,args.item_id)
                 items.view(current,turn['timezone'])
                 if current['revision'] != args.expected_revision: return error('stale_revision','Retrieve current item state before proposing changes.')
+            if name in scheduling_actions.OPERATIONS:
+                if hasattr(args,'routine_id'):
+                    current = scheduling.parent(conn,self.user,'routine',args.routine_id)
+                elif hasattr(args,'reminder_id'):
+                    current = reminders.get(conn,self.user,args.reminder_id)
+                elif getattr(args,'item_id',None): current = items.get(conn,self.user,args.item_id)
+                else: current = None
+                if current and hasattr(args,'expected_revision') and current['revision']!=args.expected_revision: return error('stale_revision','Retrieve the current record before proposing changes.')
+                if name=='create_reminder' and args.item_action_key:
+                    if not any(row['action_key']==args.item_action_key and row['operation']=='create_item' for row in self.rows(conn,turn['id'])): return error('invalid_parent','Stage the associated item first.')
             # Semantic duplicate prevention within this attempt.
             canonical = {key:value for key,value in payload.items() if key!='action_key'}
             for row in self.rows(conn,turn['id']):
@@ -104,8 +121,8 @@ class Actions:
 
     def preview(self, row):
         args = row['arguments']
-        return {'action_id':row['id'],'operation':row['operation'],'target_id':args.get('item_id'),
-            'title':args.get('item',{}).get('title') or f"Item {args.get('item_id')}",'arguments':args}
+        return {'action_id':row['id'],'operation':row['operation'],'target_id':args.get('item_id') or args.get('routine_id') or args.get('reminder_id'),
+            'title':args.get('item',{}).get('title') or args.get('routine',{}).get('title') or f"Item {args.get('item_id')}",'arguments':args}
 
     def finalize(self, turn):
         with self.store.transaction() as conn:
@@ -118,7 +135,7 @@ class Actions:
             try: threshold = max(1,int(os.getenv('AI_CONFIRMATION_THRESHOLD','5')))
             except ValueError: threshold = 5
             affected = {('item',row['arguments'].get('item_id')) if row['operation']=='update_item' else ('new',row['id']) for row in rows}
-            risky = len(affected)>=threshold or any(row['arguments']['scope']!='specific' for row in rows)
+            risky = len(affected)>=threshold or any(row['arguments']['scope']!='specific' or row['operation']=='delete_reminder' for row in rows)
             targets = {ident for kind,ident in affected if kind=='item'}
             for trace in conn.execute("SELECT arguments,result FROM app.chat_tool_executions WHERE owner_id=%s AND turn_id=%s AND name='find_items'",(self.user.id,turn['id'])):
                 data = trace['result'].get('data',{})
@@ -139,9 +156,21 @@ class Actions:
         try:
             with conn.transaction():
                 updated = {}
+                created = {}
                 for row in rows:
                     if row['status']=='succeeded': continue
-                    args = row['arguments']; before = None
+                    args = dict(row['arguments']); before = None
+                    if row['operation'] in scheduling_actions.OPERATIONS:
+                        if row['operation']=='create_reminder' and args.get('item_action_key'):
+                            if args['item_action_key'] not in created: raise RecordConflict('The parent must be created before its reminder.')
+                            args['item_id']=created[args['item_action_key']]
+                        result = scheduling_actions.execute(conn,self.user,row['operation'],args,row['id'])
+                        conn.execute("UPDATE app.agent_actions SET status='succeeded',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,row['id']))
+                        continue
+                    recurrence_before = None
+                    if row['operation']=='update_item':
+                        snapshot = scheduling.state(conn,self.user,'task',args['item_id'],True) if items.get(conn,self.user,args['item_id'])['type']=='task' else None
+                        if snapshot and snapshot['rules']: recurrence_before = snapshot
                     if row['operation']=='create_item':
                         item_args = dict(args['item']); item_args.pop('priority',None); item_args.pop('notification',None)
                         item = write_tools.AgentItemCreate.model_validate(item_args)
@@ -171,6 +200,11 @@ class Actions:
                     if before:
                         updated[after['id']] = (updated.get(after['id'],(before['revision'],None))[0],after['revision'])
                     result = {'before':before,'after':after,'resource_id':after['id'],'summary':row['operation'].replace('_',' ').capitalize()+': '+after['title']}
+                    if row['operation']=='create_item': created[args['action_key']] = after['id']
+                    if after['type']=='task':
+                        saved = scheduling.state(conn,self.user,'task',after['id'])
+                        if saved['rules'] or recurrence_before:
+                            result.update(recurrence_before=recurrence_before,recurrence_after=saved,recurrence_kind='task')
                     conn.execute("UPDATE app.agent_actions SET status='succeeded',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,row['id']))
         except (HTTPException,ValueError,ValidationError) as failure:
             for row in rows:
@@ -179,7 +213,6 @@ class Actions:
                 conn.execute("UPDATE app.agent_actions SET status='failed',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,row['id']))
 
     def clarify(self, turn, args):
-        if args.candidate_reminder_ids or args.candidate_routine_ids: return error('feature_unavailable','Reminder and routine clarification is not migrated.')
         with self.store.transaction() as conn:
             self.store.fenced(conn,turn)
             existing = conn.execute("SELECT * FROM app.agent_interactions WHERE owner_id=%s AND turn_id=%s AND kind='clarification' AND status='pending'",(self.user.id,turn['id'])).fetchone()
@@ -188,6 +221,8 @@ class Actions:
             conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND turn_id=%s AND status='planned'",(self.user.id,turn['id']))
             conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
             payload = args.model_dump(mode='json'); payload['candidate_revisions'] = revisions
+            payload['routine_revisions'] = {str(ident):scheduling.parent(conn,self.user,'routine',ident)['revision'] for ident in args.candidate_routine_ids}
+            payload['reminder_revisions'] = {str(ident):reminders.get(conn,self.user,ident)['revision'] for ident in args.candidate_reminder_ids}
             payload['controls'] = [{'id':str(uuid4()),'kind':'answer','label':label} for label in args.suggestions]
             row = conn.execute("INSERT INTO app.agent_interactions(id,owner_id,conversation_id,turn_id,kind,status,question,payload,created_at) VALUES(%s,%s,%s,%s,'clarification','pending',%s,%s,%s) RETURNING *",(str(uuid4()),self.user.id,turn['conversation_id'],turn['id'],args.question,Jsonb(payload),now())).fetchone()
             return {'ok':True,'interaction':self.interaction(row)}
@@ -231,7 +266,7 @@ class Actions:
                 pending = conn.execute("SELECT count(*) AS n FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s AND kind='confirmation' AND status='pending'",(self.user.id,turn['conversation_id'])).fetchone()['n']
                 consent = trusted and trusted['kind']==args.decision or pending==1 and normalized in ({'yes','confirm','yes please','go ahead','do it'} if args.decision=='confirm' else {'no','cancel','no thanks','never mind'})
                 if args.decision not in ('confirm','cancel') or not consent: return error('confirmation_required','Confirm or cancel the fixed preview explicitly.')
-                if selection and (selection.get('reminder_choices') or selection.get('creation_choices')): return error('feature_unavailable','Reminder choices and batch editing are not migrated. Cancel and submit a corrected ordinary-item request.')
+                if selection and (selection.get('reminder_choices') or selection.get('creation_choices')): return error('feature_unavailable','Reminder choices and batch editing are not migrated. Cancel and submit a corrected workspace request.')
                 source = self.store.turn(conn,turn['conversation_id'],row['turn_id'])
                 rows = [record for record in self.rows(conn,row['turn_id']) if record['id'] in payload['action_ids']]
                 if args.decision=='confirm': self.execute(conn,source,rows)
@@ -239,7 +274,10 @@ class Actions:
                     for record in rows: conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND id=%s AND status='pending_confirmation'",(self.user.id,record['id']))
                 conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
             else:
-                if args.selected_reminder_id or args.selected_routine_id: return error('feature_unavailable','Only ordinary-item clarification is available.')
+                for kind,ident in [('routine',args.selected_routine_id),('reminder',args.selected_reminder_id)]:
+                    if ident is not None:
+                        current = scheduling.parent(conn,self.user,'routine',ident) if kind=='routine' else reminders.get(conn,self.user,ident)
+                        if payload.get(kind+'_revisions',{}).get(str(ident))!=current['revision']: return error('stale_revision','The selected candidate changed. Retrieve it again.')
                 if args.selected_item_id is not None:
                     current = items.get(conn,self.user,args.selected_item_id)
                     if payload['candidate_revisions'].get(str(args.selected_item_id))!=current['revision']: return error('stale_revision','The selected candidate changed. Retrieve it again.')
@@ -264,6 +302,11 @@ class Actions:
             for row in rows:
                 if row['undo_at'] or row['status']!='succeeded': continue
                 result = row['result']; after = result['after']; ident = result['resource_id']
+                if 'recurrence_after' in result or result.get('reminder_state'):
+                    scheduling_actions.reverse(conn,self.user,result)
+                    conn.execute('UPDATE app.agent_actions SET undo_at=%s WHERE owner_id=%s AND id=%s',(now(),self.user.id,row['id']))
+                    undone.append(row['id'])
+                    continue
                 current = items.get(conn,self.user,ident,True)
                 expected = changed.get(ident)
                 if current['revision']!=after['revision'] and (not expected or expected!=(current['revision'],after['revision'])):

@@ -1,7 +1,7 @@
-# PostgreSQL and verified authentication — milestone 1
+# PostgreSQL and verified authentication ? milestones 1?3
 
 PostgreSQL mode supports authenticated ordinary Items/Captures and persistent
-Chat. Without `DATABASE_URL`, the existing single-workspace SQLite application
+Chat, recurring tasks, attached reminders, and scheduled/passive routines. Without `DATABASE_URL`, the existing single-workspace SQLite application
 runs unchanged. Unmigrated endpoints return `503 repository_not_migrated`;
 unavailable model tools return an explicit error. There is no SQLite fallback.
 
@@ -14,13 +14,20 @@ Existing response envelopes and chat routes remain compatible. JWT identity is
 verified before access; every query is owner-scoped and forced RLS remains active.
 No new schema migration is required: the foundation already created these tables.
 
-Available tools: `find_items`, `get_item`, `get_capture`, `create_item`,
-`update_item`, `request_clarification`, `resolve_interaction`, and ordinary-item
-`propose_creation_batch`. Low-risk ordinary actions execute automatically under
-the existing policy; broad plans produce fixed, revision-checked confirmation
-previews. Confirmation, rejection, clarification continuation, explicit retry,
-individual Undo and grouped Undo use persisted state. Creation preserves source
-capture text. Undo preserves captures and refuses unrelated newer changes.
+Available tools: `find_items`, `get_item`, `get_capture`, `find_routines`,
+`get_routine`, `get_task_recurrence`, `list_reminders`, `get_reminder`,
+`create_item`, `update_item`, `create_routine`, `update_routine`, `mark_routine`,
+`set_task_recurrence`, `mark_task_occurrence`, `create_reminder`,
+`update_reminder`, `delete_reminder`, `request_clarification`,
+`resolve_interaction`, and workspace `propose_creation_batch`.
+Low-risk actions execute automatically under the existing policy; broad plans
+and reminder deletions produce fixed, revision-checked confirmations. Local
+confirmed batches execute in one transaction, including linked reminders.
+Calendar proposals and independently scheduled task time windows remain unavailable.
+
+Confirmation, rejection, clarification continuation, explicit retry, individual
+Undo and grouped Undo use persisted state. Creation preserves source capture text.
+Undo preserves captures and refuses unrelated newer changes.
 
 Conversation claims serialize submissions, persist user messages before calling
 OpenAI, and fence expired workers by attempt. Provider calls run outside database
@@ -30,10 +37,57 @@ remain bounded; original conversation messages remain persisted. Model context
 includes conversation text, the latest 12 tool snapshots, pending interactions
 and authoritative action results; oversized context can still fail safely.
 
-Not migrated: recurrence, routines, reminders, notifications, Calendar, OCR,
-agent deletion, message editing, rich batch editing, and usage-diagnostic
-persistence. They are not advertised as usable tools. This is not yet a complete
-backend for every existing frontend feature. The notification scheduler stays off.
+## Milestone 3: scheduling and routines
+
+Both backends share the pure recurrence calculation and projection code. Schedules
+support daily, weekly (anchored to start-date weekday), selected weekdays and
+monthly recurrence. Monthly dates clamp to the month's final day without moving
+the selected anchor. Local scheduled times follow the IANA zone; DST gaps resolve
+forward and ambiguous times use their first occurrence, matching SQLite behavior.
+
+The existing routine CRUD/history/mark routes, task recurrence routes, and attached
+reminder routes are available with verified owner identity. Schedule versions and
+occurrence marks remain separate from the persistent parent. Completion selects
+the latest outstanding occurrence, otherwise the next future task occurrence;
+parents stay active. Parent row locks serialize mutations; unique occurrence and
+request receipts prevent duplicate completion. Marks advance the parent revision.
+Direct recurring-task completion requires the current revision; use the existing
+occurrence endpoint and stable request ID for retryable manual completion.
+
+Occurrence schedules determine effective task deadlines and organization. Independent
+deadline edits are rejected while recurrence is active. Conflicting conversions
+return `409` with `due_conflict`; explicit replacement can be selected. Removing
+recurrence preserves history and leaves the ordinary task undated. Cleared groups
+completed marks by parent before pagination; history retains individual dates.
+Passive routines have no automatic overdue status; elapsed time is derived from
+actual marks. Pausing, resuming, and editing preserve versioned history.
+
+Attached reminders support date-only sticky and timed records, timezone, original
+wording, dismissal and restoration. This milestone stores instructions only: it
+starts no scheduler or delivery worker, and enabled notification-rule creation
+still fails explicitly. Notification suggestions/controls are not migrated.
+
+Scheduling actions journal before/after parent, rule and mark state. Undo covers
+creation, edits, pause/resume, occurrence marks, recurrence changes, and reminder
+creation/edits when state still matches. Undo tombstones marks to preserve retry
+receipts. It refuses schedule removal if the new rule has any history, unrelated
+newer changes, and unsafe dependency reversal. Deleted reminders cannot yet be
+restored; deletion requires confirmation and has no Undo control. A grouped Undo
+that encounters a conflict rolls back entirely. Undoing several consecutive
+changes on the same parent may require a future revision-rebasing enhancement;
+no history is overwritten to force success.
+
+No new migration is needed: existing owner-aware tables, constraints, forced RLS
+and grants support these repositories. Existing migration files remain unchanged.
+Search results are bounded, but recurrence-aware date/section searches currently
+project the owner's matching candidates before pagination. Large recurring
+workspaces may need batched state reads/indexed projections later; no task list is
+injected wholesale into the model prompt.
+
+Not migrated: notification rules/delivery, Calendar OAuth/events, OCR, agent item
+deletion, message editing, rich batch editing, and usage-diagnostic persistence.
+Unsupported endpoints/tools fail explicitly without SQLite fallback. This is not
+yet a complete backend for every frontend feature.
 
 ## Setup
 
@@ -159,7 +213,7 @@ composite foreign keys, rollback, lifecycle and concurrent revision handling, th
 drops **only** those generated test resources. Never use a production database.
 
 `/health/live` identifies this limited mode; `/health/ready` checks database access.
-The notification scheduler does not start in PostgreSQL mode. Migration of remaining repositories and deployed OAuth requires a separate milestone.
+The notification scheduler does not start in PostgreSQL mode. Migration of notification/Calendar/OCR repositories and deployed OAuth requires a separate milestone.
 
 ### Safe verification against an existing development project
 

@@ -26,10 +26,11 @@ from backend.services.records import RecordConflict
 from backend.postgres.tests.test_auth import token
 from types import SimpleNamespace
 from backend.postgres.tests.chat_checks import ChatChecks
+from backend.postgres.tests.scheduling_checks import SchedulingChecks
 
 
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_ADMIN_URL'), 'Real PostgreSQL unavailable: set TEST_POSTGRES_ADMIN_URL to a disposable LOCAL administrator connection.')
-class PostgresTests(ChatChecks, unittest.TestCase):
+class PostgresTests(SchedulingChecks, ChatChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         admin = os.environ['TEST_POSTGRES_ADMIN_URL']
@@ -134,6 +135,6 @@ class PostgresTests(ChatChecks, unittest.TestCase):
         check_runtime(self.pool)
 
     def test_unsupported_creation_rolls_back_without_sqlite_fallback(self):
-        response = self.client.post('/items',headers=self.headers_a,json={'title':'Recurring','type':'task','recurrence_schedule':{'frequency':'daily','start_date':'2026-12-05','timezone':'UTC'}})
+        response = self.client.post('/items',headers=self.headers_a,json={'title':'Notifications unavailable','type':'task','notification':{'enabled':True,'offset_minutes':0,'date_hour':9,'timezone':'UTC'}})
         self.assertEqual(response.status_code,503)
         self.assertEqual(self.client.get('/items',headers=self.headers_a).json(),[])

@@ -33,7 +33,7 @@ def create_app(pool=None, verifier=current_user):
 
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[value.strip() for value in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173').split(',') if value.strip()],
-        allow_methods=['GET','POST','PATCH','DELETE','OPTIONS'], allow_headers=['Authorization','Content-Type'])
+        allow_methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'], allow_headers=['Authorization','Content-Type'])
     router = APIRouter()
     def db(request: Request):
         return request.app.state.pool
@@ -60,10 +60,9 @@ def create_app(pool=None, verifier=current_user):
     def cleared(query: str | None = Query(default=None, max_length=200), type: ItemType | None = None,
                 limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=5000),
                 user=Depends(verifier), pool=Depends(db), timezone=Depends(item_timezone)):
-        rows = checked(items.listing, pool, user, 'cleared', type, False, timezone)
-        if query:
-            rows = [row for row in rows if query.casefold() in (row['title'] + ' ' + (row['description'] or '')).casefold()]
-        return {'records': rows[offset:offset+limit], 'has_more': len(rows)>offset+limit, 'limit':limit, 'offset':offset}
+        from backend.postgres.cleared import page
+        with database.owned_transaction(pool,user) as conn:
+            return checked(page,conn,user,query,type,limit,offset,timezone)
     @router.get('/items/{ident}', response_model=ItemRead)
     def get(ident: int, user=Depends(verifier), pool=Depends(db), timezone=Depends(item_timezone)):
         return checked(items.retrieve, pool, user, ident, timezone)
@@ -83,10 +82,12 @@ def create_app(pool=None, verifier=current_user):
     app.include_router(router)
     from backend.postgres.chat_routes import router as chat_router
     app.include_router(chat_router(verifier,db))
+    from backend.postgres.scheduling_routes import router as scheduling_router
+    app.include_router(scheduling_router(verifier,db))
 
     @app.get('/health/live')
     def live():
-        return {'status':'ok', 'database':'postgresql', 'milestone':'items-captures'}
+        return {'status':'ok', 'database':'postgresql', 'milestone':'scheduling-routines'}
     @app.get('/health/ready')
     def ready(pool=Depends(db)):
         try:

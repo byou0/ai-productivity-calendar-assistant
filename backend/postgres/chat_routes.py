@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response, HTTPException
 from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
+from backend.services.records import RecordConflict
 from backend.chat_schemas import ConversationCreate, ConversationSummary, ConversationDetail, MessageCreate, TurnResponse, RetryRequest, UndoRequest
 from backend.postgres.chat import Chat
 
@@ -13,6 +14,8 @@ def router(verifier, database):
         return Chat(pool,user)
     def checked(call,*args):
         try: return call(*args)
+        except RecordConflict as error:
+            raise HTTPException(409,str(error)) from None
         except (DatabaseError,PoolTimeout):
             raise HTTPException(503,'Chat persistence is temporarily unavailable. Reload saved state before retrying.') from None
 

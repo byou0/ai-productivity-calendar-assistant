@@ -17,10 +17,11 @@ from backend.postgres.app import create_app
 from backend.postgres.database import make_pool,check_runtime
 from backend.postgres.tests.test_auth import token
 from backend.postgres.tests.chat_checks import ChatChecks
+from backend.postgres.tests.scheduling_checks import SchedulingChecks
 
 
 @unittest.skipUnless(os.getenv('RUN_DEVELOPMENT_CHAT_TESTS')=='1','Opt-in development database check; no production access.')
-class DevelopmentChatTests(ChatChecks,unittest.TestCase):
+class DevelopmentChatTests(SchedulingChecks,ChatChecks,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pool = make_pool()
@@ -32,6 +33,7 @@ class DevelopmentChatTests(ChatChecks,unittest.TestCase):
     def setUp(self):
         created = []
         def cleanup():
+            failed = []
             for user in created:
                 try:
                     with self.pool.connection() as conn,conn.transaction():
@@ -39,7 +41,8 @@ class DevelopmentChatTests(ChatChecks,unittest.TestCase):
                         conn.execute('DELETE FROM app.app_users WHERE id=%s',(user.id,))
                 except Exception:
                     print('Canary cleanup failed; exact generated owner: '+str(user.id),file=sys.stderr)
-                    raise
+                    failed.append(str(user.id))
+            if failed: raise RuntimeError('Canary cleanup failed for: '+', '.join(failed))
         self.addCleanup(cleanup)
         self.a,self.b = CurrentUser(uuid4()),CurrentUser(uuid4())
         for user in (self.a,self.b):
