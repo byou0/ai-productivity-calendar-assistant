@@ -219,12 +219,12 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: draft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat' } }, id)
   }
 
-  function respondToControl(interaction, control, reminderChoices = []) {
+  function respondToControl(interaction, control, reminderChoices = [], creationChoices = []) {
     if (loading || inFlight.current || outbox || selectedControl?.interactionId === interaction.interaction_id) return
     setSubmittedControl({ conversationId: selectedRef.current, interactionId: interaction.interaction_id, controlId: control.id })
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: control.label,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat',
-        interaction_id: interaction.interaction_id, control_id: control.id, ...(reminderChoices.length ? { reminder_choices: reminderChoices } : {}) } })
+        interaction_id: interaction.interaction_id, control_id: control.id, ...(creationChoices.length ? { creation_choices: creationChoices } : {}), ...(reminderChoices.length ? { reminder_choices: reminderChoices } : {}) } })
   }
 
   function editMessage(message) {

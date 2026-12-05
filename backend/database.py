@@ -17,6 +17,8 @@ if not DATABASE_PATH.is_absolute():
 
 def get_connection() -> sqlite3.Connection:
     """Return a NEW configured connection; the caller must close it."""
+    if os.getenv('DATABASE_URL', '').strip():
+        raise RuntimeError('This repository is SQLite-only. Use the owner-scoped PostgreSQL implementation; fallback is disabled.')
     connection = sqlite3.connect(DATABASE_PATH)
     # Named columns are easier to turn into JSON than positional tuples.
     connection.row_factory = sqlite3.Row

@@ -26,7 +26,7 @@ export default function QuickCapturePanel({ active, onCreate, disabled, onDataCh
     <div id="quick-capture-content" hidden={!open}>
       <div hidden={manual}><ChatPage active={active && open && !manual} compact onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
       <div hidden={!manual}><QuickCapture embedded onCreate={onCreate} disabled={disabled} /></div>
-      <div id="screenshot-import-panel" hidden={!screenshot}><ScreenshotImport onDataChanged={onDataChanged} /></div>
+      <div id="screenshot-import-panel" hidden={!screenshot}><ScreenshotImport onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
     </div>
   </section>
 }

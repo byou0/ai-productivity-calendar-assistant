@@ -71,3 +71,11 @@ app.add_middleware(
 @app.get("/")
 async def root():
     return {"message": "Function FastAPI"}
+
+
+# PostgreSQL is an explicit, fail-closed milestone mode. Legacy repositories and
+# the local scheduler are not mounted until their ownership migration is complete.
+import os
+if os.getenv('DATABASE_URL', '').strip():
+    from backend.postgres.app import create_app
+    app = create_app()

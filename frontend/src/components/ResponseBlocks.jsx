@@ -9,9 +9,12 @@ import { readChatState, writeChatState } from '../utils/chat'
 
 function previewDetails(action) {
   const args = action.arguments || {}
-  if (args.item) return `${sections[args.item.section]} · ${scheduleLabel(args.item)}`
+  const schedule = args.routine?.schedule || args.item?.recurrence_schedule
+  const cadence = schedule ? [schedule.frequency === 'monthly' ? `Monthly on day ${schedule.day_of_month}` : schedule.frequency === 'weekdays' ? schedule.weekdays.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).join(', ') : schedule.frequency, `starting ${schedule.start_date}`, schedule.scheduled_time, schedule.timezone].filter(Boolean).join(' · ') : ''
+  if (args.item) return `${sections[args.item.section] || 'Thought Inbox'} · ${cadence || scheduleLabel(args.item)}`
+  if (args.routine) return cadence || 'Passive activity tracking'
   if (args.reminder) return `${scheduleLabel(args.reminder, 'remind')} · ${args.reminder.timezone}`
-  if (args.event) return `${args.event.title} · ${args.calendar_id || 'Preferred calendar'}`
+  if (args.event) return `${eventLabel({ start: { ...args.event.start, dateTime: args.event.start.date_time }, end: { ...args.event.end, dateTime: args.event.end.date_time } })} · ${args.event.start.timezone || ''} · ${args.calendar_id || 'Preferred calendar'}`
   const labels = { title: 'Title', description: 'Description', type: 'Type', section: 'Section', completed: 'Completed', archived: 'Archived', due_date: 'Due date', due_at: 'Due time', due_window_start: 'Window begins', due_window_end: 'Window ends', due_text: 'Timing', remind_date: 'Reminder date', remind_at: 'Reminder time', remind_text: 'Reminder wording', timezone: 'Timezone', status: 'Status' }
   return (args.changes || []).map(({ field, value }) => `${labels[field] || field}: ${value === null ? 'clear' : field === 'section' ? sections[value] : typeof value === 'object' ? value.date_time || value.date : String(value)}`).join('; ')
 }
@@ -33,15 +36,16 @@ function interactionPreview(block) {
   return Boolean(block.preview?.length) && <ul>{block.preview.map((action) => <li key={action.action_id}>
     {action.operation.replaceAll('_', ' ')}: {action.title || `record ${action.target_id || 'to be created'}`}
     <p className="field-hint">{previewDetails(action)}</p>
+    {Boolean(action.possible_duplicates?.length) && <p className="field-hint">A similarly titled record already exists. Review before including this item.</p>}
   </li>)}</ul>
 }
 
-function interactionControls(block, onControl, busy, selection, selectedControl, reminders = []) {
+function interactionControls(block, onControl, busy, selection, selectedControl, reminders = [], creations = []) {
   return block.controls.length > 0 && <div className="interaction-controls">{block.controls.map((control) => {
     const chosen = selection && selectedControl.controlId === control.id
     return <button type="button" className="button secondary suggestion-button" aria-pressed={Boolean(chosen)}
       disabled={busy || !onControl || selection} key={control.id}
-      onClick={() => onControl(block, control, control.kind === 'confirm' ? reminders : [])}>
+      onClick={() => onControl(block, control, control.kind === 'confirm' ? reminders : [], control.kind === 'confirm' ? creations : [])}>
       <span>{control.label}</span>{chosen && <><Icon name="check" size={14} /><span className="suggestion-feedback" role="status">{busy ? 'Sending...' : 'Selected'}</span></>}
     </button>
   })}</div>
@@ -49,18 +53,28 @@ function interactionControls(block, onControl, busy, selection, selectedControl,
 
 function ReminderConfirmation({ block, onControl, busy, selection, selectedControl }) {
   const [choices, setChoices] = useState(() => readChatState(`notification.choices.${block.interaction_id}`, {}))
-  const offers = block.preview.filter((action) => action.reminder_offer)
+  const [creations, setCreations] = useState(() => readChatState(`creation.choices.${block.interaction_id}`, {}))
+  const batch = block.preview.filter((action) => action.creation_batch)
+  const creationPayload = batch.map((action) => ({ action_id: action.action_id, included: creations[action.action_id]?.included !== false, title: creations[action.action_id]?.title ?? null }))
+  const offers = block.preview.filter((action) => action.reminder_offer && creations[action.action_id]?.included !== false)
   const payload = offers.filter((action) => (choices[action.action_id] || action.reminder_offer).enabled).map((action) => {
     const value = choices[action.action_id] || action.reminder_offer
     return { action_id: action.action_id, enabled: value.enabled, offset_minutes: value.offset_minutes, date_hour: value.date_hour, timezone: value.timezone }
   })
-  return <>{offers.map((action) => <ReminderChoice key={action.action_id}
+  function changeCreation(id, fields) {
+    const next = { ...creations, [id]: { ...creations[id], ...fields } }
+    setCreations(next); writeChatState(`creation.choices.${block.interaction_id}`, next)
+  }
+  return <>{batch.map((action) => <fieldset className="plain-fieldset" key={action.action_id} disabled={busy || Boolean(selection)}>
+    <label className="checkbox-label"><input type="checkbox" checked={creations[action.action_id]?.included !== false} onChange={(event) => changeCreation(action.action_id, { included: event.target.checked })} />Include {action.title || action.operation.replaceAll('_', ' ')}</label>
+    {action.operation !== 'create_reminder' && <label>Title<input maxLength={500} value={creations[action.action_id]?.title ?? action.title ?? ''} onChange={(event) => changeCreation(action.action_id, { title: event.target.value })} /></label>}
+  </fieldset>)}{offers.map((action) => <ReminderChoice key={action.action_id}
     label={`Add an app reminder for ${action.title || 'this action'}`} disabled={busy || Boolean(selection)}
     dateOnly={!action.arguments?.item?.due_at && !action.arguments?.event?.start?.date_time && !(action.arguments?.routine?.schedule || action.arguments?.item?.recurrence_schedule)?.scheduled_time}
     value={choices[action.action_id] || action.reminder_offer} onChange={(value) => {
       const next = { ...choices, [action.action_id]: value }
       setChoices(next); writeChatState(`notification.choices.${block.interaction_id}`, next)
-    }} />)}{interactionControls(block, onControl, busy, selection, selectedControl, payload)}</>
+    }} />)}{interactionControls(block, onControl, busy, selection, selectedControl, payload, creationPayload)}</>
 }
 
 export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, onEdit, busy = false, selectedControl }) {
@@ -106,8 +120,9 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
       const selection = selectedControl?.interactionId === block.interaction_id
       return <div className={clarification ? 'chat-clarification' : 'chat-interaction'} key={block.interaction_id} data-state={block.status} aria-busy={Boolean(pending && selection && busy)}>
         {clarification ? <p className="chat-text">{renderChatText(block.question)}</p> : <strong>{block.question}</strong>}
+        {pending && Boolean(block.invalid_items?.length) && <div className="inline-error" role="status"><p>{block.invalid_items.length} rejected item(s) are excluded from this confirmation. Confirm saves only the valid items; cancel to correct the rejected items.</p><ul>{block.invalid_items.map((item, index) => <li key={`${item.action_key || item.index}-${index}`}><strong>{item.title}</strong>{item.errors.map((error, position) => <p className="field-hint" key={position}>{error.path?.length ? `${error.path.join('.')}: ` : ''}{error.reason}</p>)}</li>)}</ul></div>}
         {!pending && clarification && block.preview?.length ? <details className="chat-interaction-history"><summary>Original context</summary>{interactionPreview(block)}</details> : pending && interactionPreview(block)}
-        {pending && ((block.preview || []).some((action) => action.reminder_offer) && !clarification
+          {pending && ((block.preview || []).some((action) => action.reminder_offer || action.creation_batch) && !clarification
           ? <ReminderConfirmation block={block} onControl={onControl} busy={busy} selection={selection} selectedControl={selectedControl} />
           : interactionControls(block, onControl, busy, selection, selectedControl))}
         {clarification && !pending && block.status !== 'resolved' && <p className="field-hint">{interactionStatusLabel(block)}</p>}

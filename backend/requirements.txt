@@ -9,3 +9,5 @@ gcsa
 openai
 APScheduler>=3.11,<4
 Pillow>=12,<14
+psycopg[binary,pool]>=3.2,<4
+PyJWT[crypto]>=2.10,<3

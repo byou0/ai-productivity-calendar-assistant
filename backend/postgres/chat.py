@@ -1,0 +1,150 @@
+"""The shared Responses loop backed by owner-scoped PostgreSQL chat/actions."""
+from datetime import timedelta
+import json
+from uuid import uuid4
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import ValidationError
+from backend.ai import provider, read_tools, context, proposals
+from backend.organization import organization_context
+from backend.postgres import items
+from backend.postgres.conversations import Conversations, plain, conflict
+from backend.postgres.actions import Actions, WRITES, error
+from backend.repositories.conversations import error_envelope
+
+READS = {'find_items','get_item','get_capture'}
+ALLOWED = READS | WRITES | {'propose_creation_batch'}
+
+
+class Chat:
+    def __init__(self, pool, user):
+        self.store = Conversations(pool,user)
+        self.actions = Actions(self.store)
+        self.pool, self.user = pool,user
+
+    def read(self, name, arguments, zone):
+        args = read_tools.MODELS[name].model_validate_json(arguments)
+        if name=='get_item': return {'ok':True,'data':items.retrieve(self.pool,self.user,args.item_id,zone)}
+        with self.store.transaction() as conn:
+            if name=='get_capture':
+                capture = conn.execute('SELECT * FROM app.captures WHERE owner_id=%s AND id=%s',(self.user.id,args.capture_id)).fetchone()
+                if not capture: return error('not_found','The capture is unavailable.')
+                rows = conn.execute('SELECT * FROM app.items WHERE owner_id=%s AND capture_id=%s ORDER BY id LIMIT %s OFFSET %s',(self.user.id,args.capture_id,args.limit+1,args.offset)).fetchall()
+                return {'ok':True,'data':{'capture':items.wire(capture),'items':{'records':[items.view(row,zone) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}}
+            if args.has_reminders is not None: return error('feature_unavailable','Reminder-based retrieval is not migrated.')
+            today,window,_ = organization_context(zone)
+            values = [zone,today+timedelta(days=window),self.user.id]
+            clauses = []
+            if args.archive!='all': clauses.append('archived_at IS '+('NOT NULL' if args.archive=='archived' else 'NULL'))
+            if args.status!='all': clauses.append('completed_at IS '+('NOT NULL' if args.status=='completed' else 'NULL'))
+            for field,value in (('effective_section',args.section),('type',args.type)):
+                if value is not None: clauses.append(field+'=%s'); values.append(value)
+            if args.query:
+                text = args.query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+                clauses.append("(title ILIKE %s OR coalesce(description,'') ILIKE %s)"); values.extend(['%'+text+'%']*2)
+            if args.due_from or args.due_through:
+                lower,upper = read_tools.local_bounds(args.due_from,args.due_through,zone)
+                dates,instants,windows = [],[],[]
+                for field,op,value in [('due_date','>=',args.due_from),('due_date','<=',args.due_through)]:
+                    if value: dates.append(field+op+'%s'); values.append(value)
+                for op,value in [('>=',lower),('<',upper)]:
+                    if value: instants.append('due_at'+op+'%s'); values.append(value)
+                for field,op,value in [('due_window_end','>=',args.due_from),('due_window_start','<=',args.due_through)]:
+                    if value: windows.append(field+op+'%s'); values.append(value)
+                clauses.append('(('+' AND '.join(dates)+') OR ('+' AND '.join(instants)+') OR ('+' AND '.join(windows)+'))')
+            ordering = 'created_at DESC,id DESC'
+            if args.order=='deadline':
+                ordering = 'coalesce(due_at,due_date::timestamp AT TIME ZONE %s,due_window_start::timestamp AT TIME ZONE %s) ASC NULLS LAST,created_at DESC,id DESC'
+                values.extend([zone,zone])
+            query = '''WITH projected AS (SELECT i.*, EXISTS(SELECT 1 FROM app.recurrence_rules r WHERE r.owner_id=i.owner_id AND r.item_id=i.id AND r.valid_until IS NULL) AS unsupported_recurrence,
+                CASE WHEN completed_at IS NOT NULL THEN 'cleared'
+                     WHEN type<>'task' OR section_mode='manual' OR section NOT IN ('in_focus','on_horizon') THEN section
+                     WHEN coalesce(due_date,(due_at AT TIME ZONE %s)::date) IS NULL THEN section
+                     WHEN coalesce(due_date,(due_at AT TIME ZONE %s)::date)<=%s THEN 'in_focus' ELSE 'on_horizon' END AS effective_section
+                FROM app.items i WHERE owner_id=%s) SELECT * FROM projected'''
+            values.insert(1,zone)
+            query += (' WHERE '+' AND '.join(clauses) if clauses else '')+' ORDER BY '+ordering+' LIMIT %s OFFSET %s'
+            rows = conn.execute(query,(*values,args.limit+1,args.offset)).fetchall()
+            return {'ok':True,'data':{'records':[items.view(row,zone) for row in rows[:args.limit]],'has_more':len(rows)>args.limit,'limit':args.limit,'offset':args.offset}}
+
+    def process(self, turn, claimed):
+        if not claimed: return self.store.get_turn(turn['conversation_id'],turn['id'])
+        control = None
+        try:
+            control = self.actions.consume(turn)
+            def pending():
+                with self.store.transaction() as conn:
+                    return any(block['type']=='interaction' and block['status']=='pending' for block in self.actions.blocks(conn,turn))
+            def execute(call):
+                try:
+                    if call.name not in ALLOWED:
+                        result = error('feature_unavailable','This tool is not migrated. No changes were made; do not claim success.')
+                    elif call.name in READS: result = self.read(call.name,call.arguments,turn['timezone'])
+                    elif call.name=='propose_creation_batch':
+                        batch = proposals.CreationBatch.model_validate_json(call.arguments)
+                        if any(proposal.operation!='create_item' or proposal.item.item.recurrence_schedule or proposal.scheduled_window for proposal in batch.proposals):
+                            result = error('feature_unavailable','Only batches of ordinary items are migrated. No batch proposals were staged.')
+                        else:
+                            results = []
+                            for proposal in batch.proposals:
+                                payload = proposal.item.model_dump(mode='json'); payload['item'].pop('priority',None); payload['item'].pop('notification',None)
+                                payload['scope'] = 'broad'
+                                results.append(self.actions.stage(turn,'create_item',json.dumps(payload)))
+                            result = {'ok':all(value.get('ok') for value in results),'actions':results}
+                            if result['ok']: self.actions.finalize(turn)
+                            else:
+                                # Never execute a subset of a rejected batch later in the turn.
+                                with self.store.transaction() as conn:
+                                    self.store.fenced(conn,turn)
+                                    conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND turn_id=%s AND status='planned'",(self.user.id,turn['id']))
+                    else: result = self.actions.stage(turn,call.name,call.arguments)
+                except (ValidationError,ValueError): result = error('invalid_arguments','Correct the documented fields and types; no unsupported operations are available.')
+                except HTTPException as failure: result = error('not_found' if failure.status_code==404 else 'operation_unavailable','The requested record or operation is unavailable.')
+                encoded = read_tools.bounded_result(result)
+                try: trace_arguments = json.loads(call.arguments)
+                except ValueError: trace_arguments = {'invalid_json':True}
+                with self.store.transaction() as conn:
+                    self.store.fenced(conn,turn)
+                    conn.execute('INSERT INTO app.chat_tool_executions(id,owner_id,turn_id,attempt,call_id,name,arguments,result,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,now()) ON CONFLICT(owner_id,turn_id,attempt,call_id) DO NOTHING',
+                        (uuid4().hex,self.user.id,turn['id'],turn['attempt'],call.call_id,call.name,Jsonb(trace_arguments),Jsonb(json.loads(encoded))))
+                return context.tool_result(encoded)
+            execute.write_enabled = True
+            execute.allowed_tools = ALLOWED
+            execute.capabilities = 'PostgreSQL ordinary tasks/notes and captures only. Routines, recurrence, reminders, notifications, Calendar, OCR, deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
+            execute.finalize = lambda: self.actions.finalize(turn)
+            with self.store.transaction() as conn:
+                state = self.store.fenced(conn,turn)
+            execute.summary_only = bool(state['plan_locked'])
+            execute.pending_interaction = pending
+            execute.has_planned = lambda: False
+            # Trusted controls can be acknowledged entirely from persisted results.
+            if control is not None and not (control.get('kind')=='clarification' and control.get('decision')=='answer'):
+                outcomes = [block for block in control.get('actions',[]) if block['type']=='action_result']
+                text = control.get('message') or ('Cancelled. No planned changes were applied.' if control.get('decision')=='cancel' else 'The plan could not be applied. Review the recorded errors.' if any(block['status']=='failed' for block in outcomes) else 'Saved the confirmed changes.' if outcomes else 'No changes were made.')
+                if not control.get('ok'): text = control['error']['message']
+                if pending(): text = ''
+            else:
+                text = '' if pending() else provider.generate_reply(self.store.history(turn),turn['timezone'],turn['created_at'].isoformat(),execute)
+            blocks = [{'type':'text','text':text}] if text else []
+        except provider.ProviderFailure as failure:
+            blocks = error_envelope(turn,failure.code,failure.message,failure.retryable)['blocks']; text = ''
+        except Exception:
+            blocks = error_envelope(turn,'reply_failed','The reply could not complete. Your message and recorded outcomes are saved; retry safely.')['blocks']; text = ''
+        with self.store.transaction() as conn:
+            self.store.fenced(conn,turn)
+            if any(block['type']=='error' for block in blocks):
+                conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND turn_id=%s AND status='planned'",(self.user.id,turn['id']))
+                conn.execute("UPDATE app.agent_interactions SET status='cancelled' WHERE owner_id=%s AND turn_id=%s AND kind='clarification' AND status='pending'",(self.user.id,turn['id']))
+            authoritative = self.actions.blocks(conn,turn)
+            # Failed model summaries must not obscure committed operations.
+            if control and control.get('actions'):
+                known = {block.get('action_id') for block in authoritative if block['type']=='action_result'}
+                authoritative.extend(block for block in control['actions'] if block['type']=='action_result' and block['action_id'] not in known)
+            blocks.extend(authoritative)
+            source = conn.execute('SELECT source_capture_id FROM app.chat_turns WHERE owner_id=%s AND id=%s',(self.user.id,turn['id'])).fetchone()['source_capture_id']
+        envelope = {'schema_version':'1.0','conversation_id':turn['conversation_id'],'turn_id':turn['id'],'message_id':turn['assistant_message_id'],'source_capture_id':source,'blocks':blocks}
+        self.store.finish(turn,envelope,text)
+        return self.store.get_turn(turn['conversation_id'],turn['id'])
+
+    def submit(self,cid,body): return self.process(*self.store.claim(cid,body))
+    def retry(self,cid,tid,key): return self.process(*self.store.retry(cid,tid,key))
