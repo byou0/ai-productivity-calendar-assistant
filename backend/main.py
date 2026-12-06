@@ -24,9 +24,13 @@ async def lifespan(app: FastAPI):
     install_calendar_log_filter()
     from backend.services.notification_scheduler import start
     scheduler = start()
+    from backend.services.conversation_cleanup import start as start_chat_cleanup
+    chat_cleanup = start_chat_cleanup()
     try:
         yield
     finally:
+        if chat_cleanup:
+            chat_cleanup.shutdown(wait=True)
         if scheduler:
             scheduler.shutdown(wait=True)
 

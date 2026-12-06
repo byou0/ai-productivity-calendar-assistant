@@ -1,3 +1,4 @@
+import { workspaceScope } from '../auth/workspace.js'
 const prefix = 'dehaze.chat.'
 const memory = new Map()
 
@@ -27,6 +28,7 @@ export function beginQuickCapture(text, id = crypto.randomUUID()) {
 }
 
 export async function ensureQuickCapture(api, id) {
+  const { read: readChatState, write: writeChatState } = bindChatState()
   if (readChatState(creationKey(true)) !== id) return
   await api.createConversation(id, true)
   if (readChatState(creationKey(true)) === id) writeChatState(creationKey(true), null)
@@ -38,18 +40,24 @@ export function resetQuickCapture() {
 }
 
 export async function promoteQuickCapture(api, id) {
+  const scope = workspaceScope()
+  const { read: readChatState, write: writeChatState } = bindChatState()
   const saved = await api.promoteConversation(id)
+  if (!scope.active()) throw new DOMException('Account changed.', 'AbortError')
   if (readChatState(selectionKey(true)) === id) resetQuickCapture()
   writeChatState('selected', id)
   return saved
 }
 
-export function readChatState(key, fallback = null) {
-  try { return JSON.parse(localStorage.getItem(prefix + key)) ?? memory.get(key) ?? fallback }
-  catch { return memory.get(key) ?? fallback }
+export function readChatState(key, fallback = null, scope = workspaceScope()) {
+  const savedKey = scope.namespace + key
+  try { return JSON.parse(localStorage.getItem(prefix + savedKey)) ?? memory.get(savedKey) ?? fallback }
+  catch { return memory.get(savedKey) ?? fallback }
 }
 
-export function writeChatState(key, value) {
+export function writeChatState(key, value, scope = workspaceScope()) {
+  if (!scope.active()) return
+  key = scope.namespace + key
   if (value === null) memory.delete(key)
   else memory.set(key, value)
   try {
@@ -72,4 +80,15 @@ export function submissionWasAccepted(outbox, messages) {
 
 export function canAnswerInteraction(latest, outbox, loading) {
   return Boolean(latest?.status === 'succeeded' && !outbox && !loading)
+}
+
+export function bindChatState() {
+  const scope = workspaceScope()
+  return { active: scope.active, read: (key, fallback = null) => readChatState(key, fallback, scope),
+    write: (key, value) => writeChatState(key, value, scope) }
+}
+
+// The server is authoritative; polling never extends a session's lifetime.
+export function captureHasEnded(error) {
+  return error?.code === 'conversation_expired' || error?.status === 404
 }

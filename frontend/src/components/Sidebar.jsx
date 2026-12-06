@@ -1,6 +1,6 @@
 import Icon from './Icon'
 
-export default function Sidebar({ page, onNavigate, items }) {
+export default function Sidebar({ page, onNavigate, items, account }) {
   const open = items.filter((item) => !item.archived_at && !item.completed_at)
   const links = [
     { id: 'overview', label: 'Overview', icon: 'overview' },
@@ -19,7 +19,7 @@ export default function Sidebar({ page, onNavigate, items }) {
     </button>)}</nav>
     <div className="sidebar-bottom">
       <button className="nav-link" disabled><Icon name="settings" /><span>Settings</span><small>Soon</small></button>
-      <div className="workspace-status"><span className="status-dot" /><div>Personal workspace<small>Tasks, notes, and plans.</small></div></div>
+      <div className="workspace-status"><span className="status-dot" /><div>{account ? 'Your account' : 'Personal workspace'}<small className="account-email">{account?.email || 'Tasks, notes, and plans.'}</small></div></div>
     </div>
   </aside>
 }

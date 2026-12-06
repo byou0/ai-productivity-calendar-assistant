@@ -14,7 +14,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 import httplib2
 
-from backend.repositories import calendar as repository
+from backend.services.calendar_context import repository
 from backend.services import calendar_auth as auth
 from backend.services.calendar_errors import CalendarFailure
 

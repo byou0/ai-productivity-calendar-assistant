@@ -7,7 +7,7 @@ import json
 from pydantic import ValidationError
 
 from backend.calendar_schemas import EventCreate, EventTime, EventUpdate
-from backend.repositories import calendar as repository
+from backend.services.calendar_context import repository
 from backend.services.calendar_errors import CalendarFailure
 from backend.services.calendar_google import gateway
 
@@ -176,6 +176,8 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
         marker = sha256((account_id + ':' + key + ':' + fingerprint).encode()).hexdigest()
         mutation_sent = False
         def begin_mutation():
+            from backend.services.calendar_context import before_write
+            before_write(account_id,cid,event_id)
             if repository.account(account_id)['generation'] != generation:
                 raise CalendarFailure(409, 'connection_changed', 'The Google connection changed. Retrieve the calendar again.')
             if not repository.mark_sent(account_id, key, attempt):
@@ -206,7 +208,7 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
                     if operation == 'delete' and recovering and error.status in (404, 410):
                         result = {'deleted': True, 'calendar_id': cid, 'event_id': event_id}
                         repository.finish(account_id, key, attempt, result)
-                        from backend.services.notifications import calendar_changed
+                        from backend.services.calendar_context import changed as calendar_changed
                         calendar_changed(account_id, cid, event_id)
                         return result
                     raise
@@ -231,7 +233,7 @@ def write(account_id, operation, key, data=None, event_id=None, etag=None, calen
                         api.call('events', 'delete', etag=etag, calendarId=cid, eventId=event_id, sendUpdates='none')
                         result = {'deleted': True, 'calendar_id': cid, 'event_id': event_id}
             repository.finish(account_id, key, attempt, result)
-            from backend.services.notifications import calendar_changed
+            from backend.services.calendar_context import changed as calendar_changed
             calendar_changed(account_id, cid, result.get('id') or result.get('event_id') or event_id)
             return result
         except Exception as error:

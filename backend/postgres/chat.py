@@ -5,7 +5,10 @@ from uuid import uuid4
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
-from backend.ai import provider, read_tools, context, proposals
+from backend.ai import provider, read_tools, context,calendar_tools
+from backend.postgres import calendar as calendar_binding
+from backend.services import calendar as calendar_service,calendar_auth
+from backend.services.calendar_errors import CalendarFailure
 from backend.organization import organization_context
 from backend.postgres import items, scheduling, reminders
 from backend.postgres.conversations import Conversations, plain, conflict
@@ -13,7 +16,7 @@ from backend.postgres.actions import Actions, WRITES, error
 from backend.repositories.conversations import error_envelope
 
 READS = set(read_tools.MODELS)
-ALLOWED = READS | WRITES | {'propose_creation_batch'}
+ALLOWED = READS | set(calendar_tools.READS) | WRITES | {'propose_creation_batch'}
 
 
 class Chat:
@@ -23,6 +26,15 @@ class Chat:
         self.pool, self.user = pool,user
 
     def read(self, name, arguments, zone):
+        if name in calendar_tools.READS:
+            args=calendar_tools.READS[name].model_validate_json(arguments)
+            with calendar_binding.scope(self.pool,self.user):
+                account=str(self.user.id)
+                if name=='calendar_status': result={**calendar_auth.status(account),'local_development_only':False}
+                elif name=='list_calendars':result=calendar_service.list_calendars(account,args.page_size,args.page_token)
+                elif name=='get_calendar_event':result=calendar_service.get_event(account,args.event_id,args.calendar_id)
+                else:result=calendar_service.list_events(account,args.start,args.end,args.calendar_id,args.page_size,args.page_token)
+            return {'ok':True,'data':result}
         args = read_tools.MODELS[name].model_validate_json(arguments)
         if name=='get_item': return {'ok':True,'data':items.retrieve(self.pool,self.user,args.item_id,zone)}
         with self.store.transaction() as conn:
@@ -80,6 +92,7 @@ class Chat:
         control = None
         try:
             control = self.actions.consume(turn)
+            self.actions.calendar.execute_pending(turn)
             def pending():
                 with self.store.transaction() as conn:
                     return any(block['type']=='interaction' and block['status']=='pending' for block in self.actions.blocks(conn,turn))
@@ -87,26 +100,13 @@ class Chat:
                 try:
                     if call.name not in ALLOWED:
                         result = error('feature_unavailable','This tool is not migrated. No changes were made; do not claim success.')
-                    elif call.name in READS: result = self.read(call.name,call.arguments,turn['timezone'])
+                    elif call.name in READS or call.name in calendar_tools.READS: result = self.read(call.name,call.arguments,turn['timezone'])
                     elif call.name=='propose_creation_batch':
-                        batch = proposals.CreationBatch.model_validate_json(call.arguments)
-                        if any(proposal.operation not in ('create_item','create_routine','create_reminder') or proposal.scheduled_window for proposal in batch.proposals):
-                            result = error('feature_unavailable','Only workspace task/note/routine batches are migrated. Calendar and scheduled time windows are unavailable; no proposals staged.')
-                        else:
-                            results = []
-                            for proposal in batch.proposals:
-                                payload = proposal.action().model_dump(mode='json')
-                                if proposal.operation=='create_item': payload['item'].pop('priority',None); payload['item'].pop('notification',None)
-                                payload['scope'] = 'broad'
-                                results.append(self.actions.stage(turn,proposal.operation,json.dumps(payload)))
-                            result = {'ok':all(value.get('ok') for value in results),'actions':results}
-                            if result['ok']: self.actions.finalize(turn)
-                            else:
-                                # Never execute a subset of a rejected batch later in the turn.
-                                with self.store.transaction() as conn:
-                                    self.store.fenced(conn,turn)
-                                    conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND turn_id=%s AND status='planned'",(self.user.id,turn['id']))
+                        from backend.postgres.creation_batches import stage
+                        result = stage(self,turn,call.arguments)
+                        if result.get('ok'): self.finish_plan(turn)
                     else: result = self.actions.stage(turn,call.name,call.arguments)
+                except CalendarFailure as failure: result={'ok':False,'error':{'code':failure.code,'message':failure.message,'retryable':failure.retryable}}
                 except (ValidationError,ValueError): result = error('invalid_arguments','Correct the documented fields and types; no unsupported operations are available.')
                 except HTTPException as failure: result = error('not_found' if failure.status_code==404 else 'operation_unavailable','The requested record or operation is unavailable.')
                 encoded = read_tools.bounded_result(result)
@@ -119,22 +119,26 @@ class Chat:
                 return context.tool_result(encoded)
             execute.write_enabled = True
             execute.allowed_tools = ALLOWED
-            execute.capabilities = 'PostgreSQL tasks/notes, captures, recurring tasks, scheduled/passive routines, and attached reminders are available. Notification delivery, Calendar, OCR, item deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
-            execute.finalize = lambda: self.actions.finalize(turn)
+            execute.capabilities = 'PostgreSQL tasks/notes, captures, recurring tasks, scheduled/passive routines, attached reminders, and per-user Google Calendar are available. App notification choices are controlled by the user through existing confirmations. Screenshot review is available through Import screenshot; item deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
+            execute.finalize = lambda: self.finish_plan(turn)
             with self.store.transaction() as conn:
                 state = self.store.fenced(conn,turn)
             execute.summary_only = bool(state['plan_locked'])
             execute.pending_interaction = pending
             execute.has_planned = lambda: False
             # Trusted controls can be acknowledged entirely from persisted results.
-            if control is not None and not (control.get('kind')=='clarification' and control.get('decision')=='answer'):
+            if control is not None and control.get('decision')!='answer':
+                with self.store.transaction() as conn: control['actions']=self.actions.blocks(conn,turn)
                 outcomes = [block for block in control.get('actions',[]) if block['type']=='action_result']
                 text = control.get('message') or ('Cancelled. No planned changes were applied.' if control.get('decision')=='cancel' else 'The plan could not be applied. Review the recorded errors.' if any(block['status']=='failed' for block in outcomes) else 'Saved the confirmed changes.' if outcomes else 'No changes were made.')
                 if not control.get('ok'): text = control['error']['message']
                 if pending(): text = ''
             else:
                 text = '' if pending() else provider.generate_reply(self.store.history(turn),turn['timezone'],turn['created_at'].isoformat(),execute)
+            recovery=self.actions.calendar.retry_error(turn)
+            if recovery: text=''
             blocks = [{'type':'text','text':text}] if text else []
+            if recovery: blocks.append(recovery)
         except provider.ProviderFailure as failure:
             blocks = error_envelope(turn,failure.code,failure.message,failure.retryable)['blocks']; text = ''
         except Exception:
@@ -154,6 +158,11 @@ class Chat:
         envelope = {'schema_version':'1.0','conversation_id':turn['conversation_id'],'turn_id':turn['id'],'message_id':turn['assistant_message_id'],'source_capture_id':source,'blocks':blocks}
         self.store.finish(turn,envelope,text)
         return self.store.get_turn(turn['conversation_id'],turn['id'])
+
+    def finish_plan(self,turn):
+        self.actions.finalize(turn)
+        self.actions.calendar.execute_pending(turn)
+        with self.store.transaction() as conn: return {'actions':self.actions.blocks(conn,turn)}
 
     def submit(self,cid,body): return self.process(*self.store.claim(cid,body))
     def retry(self,cid,tid,key): return self.process(*self.store.retry(cid,tid,key))

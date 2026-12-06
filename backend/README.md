@@ -185,9 +185,31 @@ controls, revision checks and submission/retry keys as full Chat.
 Promotion changes the existing row in place, preserving ID, messages, pending
 clarifications/confirmations and action history. It is safe to repeat or perform
 during a processing turn. Repeating conversation creation never downgrades a
-promoted conversation or implicitly promotes an existing temporary one. No expiry
-scheduler or separate temporary-message table is used. Starting a new capture
-does not delete its previous conversation or any saved application records.
+promoted conversation or implicitly promotes an existing temporary one. Temporary captures expire after 24 hours since the last accepted user message
+(or edited replacement). Reads, retries, Undo, and worker completion do not renew
+that window. New capture retires the prior temporary session through the backend;
+Continue in AI Chat promotes it in place before expiration. Permanent chats do not
+expire. Ended sessions reject reads, submissions, promotion, retries, and Undo
+with `conversation_expired` (409).
+
+A 60-second APScheduler wake-up performs bounded cleanup. Active processing and
+uncertain external actions/Undo defer history deletion. Created workspace records
+survive; lightweight conversation tombstones prevent replay/recreation. Existing
+pre-upgrade conversations are protected from automatic deletion. Inspect them
+without initialization or writes using:
+
+```powershell
+python -m backend.temporary_conversation_report --source backend/productivity.sqlite3
+```
+
+PostgreSQL cleanup additionally requires backend-only
+`CHAT_MAINTENANCE_DATABASE_URL` for the execution-only maintenance login. It never
+uses the ordinary API connection or migration credentials. Missing maintenance
+configuration disables background cleanup with a warning while request expiration
+continues. See [PostgreSQL configuration](POSTGRES.md#temporary-quick-capture-retention).
+
+Set `CHAT_CLEANUP_ENABLED=0` to disable the wake-up job; server-side expiration
+remains enforced. No historical bulk deletion is authorized by this upgrade.
 
 Creating a conversation requires `client_conversation_id`. A message requires
 `client_message_id` and `text`, with optional IANA `timezone` and `source`. Responses

@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { browserZone, localCandidates } from '../utils/calendar'
 import { suggestionDraft, creationProposals } from '../utils/screenshotImport'
+import { screenshotSession } from '../utils/screenshotSession'
 import RecurrenceFields from './RecurrenceFields'
 import ResponseBlocks from './ResponseBlocks'
 import CalendarEventEditor from './CalendarEventEditor'
 import './ScreenshotImport.css'
 
-const STORAGE = 'dehaze-screenshot-drafts-v1'
-function restore() {
+function restore(session) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE) || 'null')
+    const saved = session.read()
     return saved?.version === 1 && Array.isArray(saved.rows) ? saved.rows.map((row) => ({ ...row, kind: row.kind || row.suggestion.kind })) : []
   } catch { return [] }
 }
@@ -24,7 +24,8 @@ function readImage(file) {
 }
 
 export default function ScreenshotImport({ onDataChanged, onEditResource }) {
-  const [rows, setRows] = useState(restore)
+  const [session] = useState(() => screenshotSession())
+  const [rows, setRows] = useState(() => restore(session))
   const rowsRef = useRef(rows)
   const [file, setFile] = useState(null)
   const [context, setContext] = useState('')
@@ -35,13 +36,14 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
   const [warnings, setWarnings] = useState([])
   const [extracted, setExtracted] = useState(false)
   const [legacyEditor, setLegacyEditor] = useState(null)
-  const [batchState, setBatchState] = useState(() => { try { return JSON.parse(sessionStorage.getItem(STORAGE + '-batch') || 'null') } catch { return null } })
+  const [batchState, setBatchState] = useState(() => session.read('-batch'))
   const lock = useRef(false)
   const controller = useRef(null)
   useEffect(() => () => controller.current?.abort(), [])
 
   function store(next, required = false) {
-    try { sessionStorage.setItem(STORAGE, JSON.stringify({ version: 1, rows: next })) }
+    session.assertActive()
+    try { session.write({ version: 1, rows: next }) }
     catch {
       if (required) throw new Error('Enable browser session storage before saving, so unfinished imports can be recovered safely.')
       setError('Drafts could not be retained across reloads. Keep this page open.')
@@ -65,6 +67,7 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
     try {
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error('Choose a PNG, JPEG, or WebP image under 5 MB.')
       const data = await readImage(file)
+      session.assertActive()
       if (abort.signal.aborted) throw new Error('Image reading timed out. Try a smaller screenshot.')
       setPreview(data)
       const result = await api.extractScreenshot({ image_base64: data.split(',')[1], context }, abort.signal)
@@ -74,7 +77,7 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
     finally { clearTimeout(timeout); lock.current = false; setBusy(false) }
   }
   function rememberBatch(value) {
-    sessionStorage.setItem(STORAGE + '-batch', JSON.stringify(value))
+    session.write(value, '-batch')
     setBatchState(value)
   }
   async function reviewRows(selected) {
@@ -219,7 +222,7 @@ function ScreenshotSuggestion({ row, update, reviewRows, recoverLegacy, busy, sa
         {row.pending && <button className="button secondary" disabled={saving !== null} onClick={() => recoverLegacy(row)}>Resume unfinished save</button>}
         {<form onSubmit={(e) => { e.preventDefault(); reviewRows([row]) }} className="editor-fields">
           <fieldset className="plain-fieldset editor-fields" disabled={busy || saving !== null || frozen || Boolean(row.pending)}>
-            <label>Classification<select value={row.kind || row.suggestion.kind} onChange={(e) => update(row.id, { kind: e.target.value, reviewed: false })}><option value="task">Task / recurring obligation</option><option value="event">Calendar event</option><option value="scheduled_routine">Scheduled routine</option><option value="passive_routine">Passive routine</option></select></label>
+            <label>Classification<select value={row.kind || row.suggestion.kind} onChange={(e) => update(row.id, { kind: e.target.value, reviewed: false })}><option value="task">Task / recurring obligation</option><option value="note">Note</option><option value="event">Calendar event</option><option value="scheduled_routine">Scheduled routine</option><option value="passive_routine">Passive routine</option></select></label>
             <label>Title<input maxLength={1024} value={row.title} onChange={(e) => update(row.id, { title: e.target.value, reviewed: false })} required /></label>
             <label>Description<textarea value={row.description} onChange={(e) => update(row.id, { description: e.target.value, reviewed: false })} /></label>
             {row.kind !== 'event' && (row.suggestion.start_date || row.suggestion.end_date) && <><p className="field-hint">This is completion/activity tracking, not a blocked Calendar event. The scheduled window is preserved in the description.</p><div className="field-pair">{['start', 'end'].map((endpoint) => <label key={endpoint}>Scheduled {endpoint}<input type={row.eventForm.allDay ? 'date' : 'datetime-local'} value={row.eventForm[endpoint]} onChange={(e) => update(row.id, { eventForm: { ...row.eventForm, [endpoint]: e.target.value }, reviewed: false })} /></label>)}</div></>}

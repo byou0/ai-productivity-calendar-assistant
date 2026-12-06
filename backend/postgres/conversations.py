@@ -33,9 +33,16 @@ class Conversations:
     def transaction(self):
         return owned_transaction(self.pool, self.user)
 
-    def conversation(self, conn, cid, lock=False):
+    def conversation(self, conn, cid, lock=False, allow_processing=False, allow_archive=False):
         row = conn.execute('SELECT * FROM app.conversations WHERE owner_id=%s AND id=%s' + (' FOR UPDATE' if lock else ''), (self.user.id, str(cid))).fetchone()
         if row is None: raise HTTPException(404, 'Conversation not found')
+        if row.get('archived_import_id') and not allow_archive:
+            conflict('conversation_archived', 'Imported conversation history is read-only. Start a new conversation to continue.')
+        from backend.services.conversation_lifecycle import ended, MESSAGE
+        if ended(row, now()):
+            processing = conn.execute("SELECT 1 FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s AND status='processing' AND lease_expires_at>=%s", (self.user.id,str(cid),now())).fetchone()
+            if not (allow_processing and processing and not row['retired_at']):
+                conflict('conversation_expired', MESSAGE)
         return row
 
     def turn(self, conn, cid, tid, lock=False):
@@ -44,7 +51,7 @@ class Conversations:
         return row
 
     def fenced(self, conn, turn):
-        self.conversation(conn, turn['conversation_id'], True)
+        self.conversation(conn, turn['conversation_id'], True, allow_processing=True)
         current = self.turn(conn, turn['conversation_id'], turn['id'], True)
         if current['status'] != 'processing' or current['attempt'] != turn['attempt'] or current['lease_expires_at'] <= now():
             conflict('stale_turn', 'This processing claim is no longer current. Reload the saved conversation.')
@@ -53,7 +60,7 @@ class Conversations:
     def create(self, cid, temporary=False):
         with self.transaction() as conn:
             stamp = now()
-            conn.execute('INSERT INTO app.conversations(id,owner_id,title,created_at,updated_at,is_temporary) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING', (str(cid),self.user.id,'New conversation',stamp,stamp,temporary))
+            conn.execute('INSERT INTO app.conversations(id,owner_id,title,created_at,updated_at,is_temporary,last_user_activity_at,temporary_managed) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(id) DO NOTHING', (str(cid),self.user.id,'New conversation',stamp,stamp,temporary,stamp,temporary))
             return plain(self.conversation(conn,cid))
 
     def listing(self):
@@ -76,21 +83,22 @@ class Conversations:
             for aid in row['payload'].get('action_ids',[]):
                 conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND id=%s AND status='pending_confirmation'",(self.user.id,aid))
 
-    def messages(self, conn, cid, tid=None):
+    def messages(self, conn, cid, tid=None, archived=False):
         rows = conn.execute('''SELECT m.id,m.turn_id,m.role,m.text,m.envelope,m.created_at,t.status,t.attempt,t.client_message_id
             FROM app.chat_messages m JOIN app.chat_turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id
             WHERE m.owner_id=%s AND m.conversation_id=%s AND t.superseded_by IS NULL''' + (' AND m.turn_id=%s' if tid else '') + ' ORDER BY m.sequence',
             (self.user.id,str(cid),str(tid)) if tid else (self.user.id,str(cid))).fetchall()
         for row in rows:
-            if row['envelope']:
+            if row['envelope'] and not archived:
                 row['envelope']['blocks'] = [self.refresh_block(conn, block, str(cid)) for block in row['envelope']['blocks']]
         return plain(rows)
 
     def detail(self, cid):
         with self.transaction() as conn:
-            row = self.conversation(conn,cid,True)
-            self.expire(conn,cid)
-            return {**plain(row),'messages':self.messages(conn,cid)}
+            row = self.conversation(conn,cid,True,allow_archive=True)
+            archived = bool(row.get('archived_import_id'))
+            if not archived: self.expire(conn,cid)
+            return {**plain(row),'messages':self.messages(conn,cid,archived=archived)}
 
     def response(self, conn, turn):
         messages = self.messages(conn,turn['conversation_id'],turn['id'])
@@ -129,7 +137,7 @@ class Conversations:
                 (tid,self.user.id,str(cid),str(submission.client_message_id),uid,aid,submission.timezone,submission.source,stamp+timedelta(seconds=LEASE_SECONDS),stamp,Jsonb(selection) if selection else None)).fetchone()
             for mid,role,text in ((uid,'user',submission.text),(aid,'assistant','')):
                 conn.execute('INSERT INTO app.chat_messages(id,owner_id,conversation_id,turn_id,role,text,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s)',(mid,self.user.id,str(cid),tid,role,text,stamp))
-            conn.execute('UPDATE app.conversations SET updated_at=%s,title=CASE WHEN %s THEN %s ELSE title END WHERE owner_id=%s AND id=%s',(stamp,latest is None,' '.join(submission.text.split())[:80],self.user.id,str(cid)))
+            conn.execute('UPDATE app.conversations SET updated_at=%s,last_user_activity_at=%s,title=CASE WHEN %s THEN %s ELSE title END WHERE owner_id=%s AND id=%s',(stamp,stamp,latest is None,' '.join(submission.text.split())[:80],self.user.id,str(cid)))
             return turn,True
 
     def retry(self, cid, tid, key):
@@ -161,7 +169,7 @@ class Conversations:
 
     def history(self, turn):
         with self.transaction() as conn:
-            self.conversation(conn,turn['conversation_id'])
+            self.conversation(conn,turn['conversation_id'],allow_processing=True)
             rows = conn.execute('''SELECT m.* FROM app.chat_messages m JOIN app.chat_turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id
                 WHERE m.owner_id=%s AND m.conversation_id=%s AND (t.status='succeeded' OR t.id=%s) AND m.id<>%s ORDER BY m.sequence DESC''',
                 (self.user.id,turn['conversation_id'],turn['id'],turn['assistant_message_id'])).fetchall()
@@ -181,3 +189,14 @@ class Conversations:
             if conn.execute("SELECT 1 FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s AND status='processing'",(self.user.id,str(cid))).fetchone():
                 conflict('conversation_busy','Wait for processing before deleting this conversation.')
             conn.execute('DELETE FROM app.conversations WHERE owner_id=%s AND id=%s',(self.user.id,str(cid)))
+
+    def retire(self, cid):
+        with self.transaction() as conn:
+            row = conn.execute('SELECT * FROM app.conversations WHERE owner_id=%s AND id=%s FOR UPDATE',(self.user.id,str(cid))).fetchone()
+            if row is None: raise HTTPException(404,'Conversation not found')
+            if not row['is_temporary']: return
+            if conn.execute("SELECT 1 FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s AND status='processing' AND lease_expires_at>=%s", (self.user.id,str(cid),now())).fetchone():
+                conflict('conversation_busy','Wait for the current reply before starting a new capture.')
+            conn.execute('UPDATE app.conversations SET retired_at=coalesce(retired_at,%s) WHERE owner_id=%s AND id=%s',(now(),self.user.id,str(cid)))
+            conn.execute("UPDATE app.agent_interactions SET status='cancelled' WHERE owner_id=%s AND conversation_id=%s AND status='pending'",(self.user.id,str(cid)))
+            conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND status IN ('planned','pending_confirmation','ready') AND turn_id IN (SELECT id FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s)",(self.user.id,self.user.id,str(cid)))

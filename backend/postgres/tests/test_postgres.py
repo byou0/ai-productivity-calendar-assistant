@@ -27,10 +27,12 @@ from backend.postgres.tests.test_auth import token
 from types import SimpleNamespace
 from backend.postgres.tests.chat_checks import ChatChecks
 from backend.postgres.tests.scheduling_checks import SchedulingChecks
+from backend.postgres.tests.calendar_checks import CalendarChecks
+from backend.postgres.tests.lifecycle_checks import LifecycleChecks
 
 
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_ADMIN_URL'), 'Real PostgreSQL unavailable: set TEST_POSTGRES_ADMIN_URL to a disposable LOCAL administrator connection.')
-class PostgresTests(SchedulingChecks, ChatChecks, unittest.TestCase):
+class PostgresTests(LifecycleChecks,CalendarChecks, SchedulingChecks, ChatChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         admin = os.environ['TEST_POSTGRES_ADMIN_URL']
@@ -40,19 +42,29 @@ class PostgresTests(SchedulingChecks, ChatChecks, unittest.TestCase):
         cls.name = 'dehaze_test_' + uuid4().hex
         cls.password = uuid4().hex
         cls.pool = None
+        cls.maintenance_pool = None
+        cls.maintenance_name = cls.name + '_maintenance'
         cls.addClassCleanup(cls.cleanup)
         with psycopg.connect(admin, autocommit=True) as conn:
             conn.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(cls.name)))
-            conn.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOBYPASSRLS NOINHERIT').format(sql.Identifier(cls.name),sql.Literal(cls.password)))
+            for role in (cls.name,cls.maintenance_name):
+                conn.execute(sql.SQL('CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOBYPASSRLS NOINHERIT').format(sql.Identifier(role),sql.Literal(cls.password)))
         cls.migration_url = make_conninfo(admin, dbname=cls.name)
         migrate(cls.migration_url)
         migrate(cls.migration_url)  # Repeatability, no destructive recreation.
         with psycopg.connect(cls.migration_url, autocommit=True) as conn:
             for statement in ('GRANT USAGE ON SCHEMA app TO {}', 'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA app TO {}', 'GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA app TO {}', 'REVOKE INSERT,UPDATE,DELETE ON app.schema_migrations FROM {}'):
                 conn.execute(sql.SQL(statement).format(sql.Identifier(cls.name)))
+            conn.execute(sql.SQL('GRANT EXECUTE ON FUNCTION app.current_owner() TO {}').format(sql.Identifier(cls.name)))
+            conn.execute(sql.SQL('GRANT USAGE ON SCHEMA app TO {}').format(sql.Identifier(cls.maintenance_name)))
+            conn.execute(sql.SQL('GRANT EXECUTE ON FUNCTION app.cleanup_temporary_conversations() TO {}').format(sql.Identifier(cls.maintenance_name)))
         cls.runtime_url = make_conninfo(admin, dbname=cls.name, user=cls.name, password=cls.password)
         cls.pool = ConnectionPool(cls.runtime_url, min_size=1, max_size=4, kwargs={'autocommit':True,'row_factory':dict_row, 'options':'-c search_path=app,pg_catalog -c statement_timeout=10000 -c lock_timeout=5000'})
         cls.pool.wait()
+        cls.maintenance_pool = ConnectionPool(make_conninfo(admin,dbname=cls.name,user=cls.maintenance_name,password=cls.password),min_size=1,max_size=2,kwargs={'autocommit':True,'row_factory':dict_row})
+        cls.maintenance_pool.wait()
+        from backend.postgres.maintenance import check_identity
+        check_identity(cls.maintenance_pool)
         check_runtime(cls.pool)
         from cryptography.hazmat.primitives.asymmetric import rsa
         cls.key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
@@ -60,11 +72,13 @@ class PostgresTests(SchedulingChecks, ChatChecks, unittest.TestCase):
     @classmethod
     def cleanup(cls):
         if cls.pool: cls.pool.close()
+        if cls.maintenance_pool: cls.maintenance_pool.close()
         # Identifiers originate only from this fixture's UUID; no user data is deleted.
         if not cls.name.startswith('dehaze_test_'): raise RuntimeError('Unsafe cleanup target')
         with psycopg.connect(cls.admin, autocommit=True) as conn:
             conn.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(cls.name)))
-            conn.execute(sql.SQL('DROP ROLE IF EXISTS {}').format(sql.Identifier(cls.name)))
+            for role in (cls.name,cls.maintenance_name):
+                conn.execute(sql.SQL('DROP ROLE IF EXISTS {}').format(sql.Identifier(role)))
 
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {'SUPABASE_URL':'https://synthetic.supabase.co'}))
@@ -134,7 +148,7 @@ class PostgresTests(SchedulingChecks, ChatChecks, unittest.TestCase):
             self.assertEqual(rows,[(path.name,checksum) for path,checksum in migration_files()])
         check_runtime(self.pool)
 
-    def test_unsupported_creation_rolls_back_without_sqlite_fallback(self):
+    def test_undated_notification_creation_rolls_back_without_sqlite_fallback(self):
         response = self.client.post('/items',headers=self.headers_a,json={'title':'Notifications unavailable','type':'task','notification':{'enabled':True,'offset_minutes':0,'date_hour':9,'timezone':'UTC'}})
-        self.assertEqual(response.status_code,503)
+        self.assertEqual(response.status_code,409)
         self.assertEqual(self.client.get('/items',headers=self.headers_a).json(),[])

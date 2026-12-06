@@ -44,6 +44,12 @@ def delete_conversation(conversation_id: UUID):
     return Response(status_code=204)
 
 
+@router.post('/conversations/{conversation_id}/retire', status_code=204)
+def retire_conversation(conversation_id: UUID):
+    checked(repository.retire_conversation, str(conversation_id))
+    return Response(status_code=204)
+
+
 @router.post('/conversations/{conversation_id}/promote', response_model=ConversationSummary)
 def promote_conversation(conversation_id: UUID):
     return checked(repository.promote_conversation, str(conversation_id))

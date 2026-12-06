@@ -6,6 +6,13 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import ConnectionPool
 
 
+class RuntimeValidationError(RuntimeError):
+    """Static diagnostic code; never carries credentials or SQL error text."""
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
 def enabled():
     return bool(os.getenv('DATABASE_URL', '').strip())
 
@@ -34,12 +41,20 @@ def check_runtime(pool):
     with pool.connection() as conn:
         role = conn.execute('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user').fetchone()
         if role['rolsuper'] or role['rolbypassrls']:
-            raise RuntimeError('The API database role must not be superuser or BYPASSRLS. Use a dedicated runtime role.')
+            raise RuntimeValidationError('unsafe_runtime_role', 'The API database role must not be superuser or BYPASSRLS. Use a dedicated runtime role.')
         # Startup validates migrations; it does not run them.
         from backend.postgres.migrate import migration_files
         applied = {row['version']: row['checksum'] for row in conn.execute('SELECT version,checksum FROM app.schema_migrations')}
-        if any(applied.get(path.name) != checksum for path, checksum in migration_files()):
-            raise RuntimeError('Database migrations are missing or changed. Run the separate migration command.')
+        for path, checksum in migration_files():
+            if path.name not in applied:
+                raise RuntimeValidationError('migration_missing', 'Required database migrations are missing. Run the separate migration command.')
+            if applied[path.name] != checksum:
+                raise RuntimeValidationError('migration_checksum_mismatch', 'An applied migration checksum differs from this checkout. Do not edit applied migrations.')
+        if conn.execute("SELECT has_function_privilege(current_user,'app.cleanup_temporary_conversations()','EXECUTE') AS allowed").fetchone()['allowed']:
+            raise RuntimeValidationError('unsafe_cleanup_grant', 'The API role must not execute global conversation cleanup.')
+        if conn.execute("SELECT has_function_privilege(current_user,'app.claim_notification_work(uuid)','EXECUTE') AS allowed").fetchone()['allowed']:
+            raise RuntimeValidationError('unsafe_notification_grant', 'The API role must not claim global notification work.')
+
 
 
 @contextmanager

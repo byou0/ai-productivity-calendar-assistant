@@ -7,14 +7,15 @@ from fastapi import HTTPException
 from psycopg import sql
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
-from backend.ai import write_tools
+from backend.ai import write_tools, calendar_tools
+from backend.postgres.calendar_actions import CalendarActions, WRITES as CALENDAR_WRITES
 from backend.schemas import ItemUpdate
 from backend.postgres import items, scheduling, reminders, scheduling_actions
 from backend.postgres.conversations import plain, now, conflict
 from backend.services.actions import action_block
 from backend.services.records import RecordConflict
 
-WRITES = {'create_item','update_item','request_clarification','resolve_interaction'} | scheduling_actions.OPERATIONS
+WRITES = {'create_item','update_item','request_clarification','resolve_interaction'} | scheduling_actions.OPERATIONS | CALENDAR_WRITES
 
 
 def error(code, message): return {'ok':False,'error':{'code':code,'message':message}}
@@ -24,6 +25,7 @@ class Actions:
     def __init__(self, store):
         self.store, self.user = store, store.user
         store.blocks, store.refresh_block = self.blocks, self.refresh
+        self.calendar=CalendarActions(self)
 
     def rows(self, conn, tid):
         return conn.execute('SELECT * FROM app.agent_actions WHERE owner_id=%s AND turn_id=%s ORDER BY sequence',(self.user.id,tid)).fetchall()
@@ -65,7 +67,9 @@ class Actions:
         interactions = conn.execute('SELECT * FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s AND (turn_id=%s OR resolved_by=%s) ORDER BY created_at,id',
             (self.user.id,turn['conversation_id'],turn['id'],turn['id'])).fetchall()
         for row in interactions:
-            if row['kind']=='confirmation': sources.add(row['turn_id'])
+            if row['kind']=='confirmation':
+                sources.add(row['turn_id'])
+                sources.update(record['turn_id'] for record in conn.execute('SELECT turn_id FROM app.agent_actions WHERE owner_id=%s AND id=ANY(%s)',(self.user.id,row['payload'].get('action_ids',[]))))
         blocks = []
         for tid in sources:
             blocks.extend(self.block(row) for row in self.rows(conn,tid) if row['status']!='planned')
@@ -74,7 +78,7 @@ class Actions:
 
     def stage(self, turn, name, arguments):
         if name not in WRITES: return error('feature_unavailable','That operation is not migrated. No changes were made.')
-        try: args = write_tools.MODELS[name].model_validate_json(arguments)
+        try: args = (calendar_tools.WRITES.get(name) or write_tools.MODELS[name]).model_validate_json(arguments)
         except ValidationError as failure:
             result=error('invalid_arguments','Correct the listed fields before restaging; nothing was saved.')
             result['invalid_fields']=[{'path':list(issue['loc']),'reason':issue['msg'],'code':issue['type']} for issue in failure.errors(include_input=False,include_context=False)[:10]]
@@ -82,7 +86,7 @@ class Actions:
         except ValueError: return error('invalid_arguments','Use the documented scheduling and item fields.')
         if name=='request_clarification': return self.clarify(turn,args)
         if name=='resolve_interaction': return self.resolve(turn,args)
-        payload = args.model_dump(mode='json')
+        payload = self.calendar.prepare(name,args) if name in CALENDAR_WRITES else args.model_dump(mode='json')
         if name=='update_item':
             try: ItemUpdate.model_validate(write_tools.changes_dict(args.changes))
             except ValueError: return error('invalid_arguments','Use unique, valid item changes.')
@@ -119,10 +123,12 @@ class Actions:
                 (aid,self.user.id,turn['id'],args.action_key,name,Jsonb(payload),turn['attempt'],now()))
             return {'ok':True,'status':'planned','action_id':aid,'message':'Proposal only. Finish planning; backend will execute or request confirmation.'}
 
-    def preview(self, row):
+    def preview(self, row, zone='UTC'):
         args = row['arguments']
+        from backend.postgres.notification_actions import offer
         return {'action_id':row['id'],'operation':row['operation'],'target_id':args.get('item_id') or args.get('routine_id') or args.get('reminder_id'),
-            'title':args.get('item',{}).get('title') or args.get('routine',{}).get('title') or f"Item {args.get('item_id')}",'arguments':args}
+            'title':args.get('_target_title') or args.get('item',{}).get('title') or args.get('routine',{}).get('title') or args.get('event',{}).get('title') or f"Item {args.get('item_id')}",
+            'creation_batch':bool(args.get('_creation_batch')), 'arguments':args, 'reminder_offer':offer(row,zone)}
 
     def finalize(self, turn):
         with self.store.transaction() as conn:
@@ -135,7 +141,7 @@ class Actions:
             try: threshold = max(1,int(os.getenv('AI_CONFIRMATION_THRESHOLD','5')))
             except ValueError: threshold = 5
             affected = {('item',row['arguments'].get('item_id')) if row['operation']=='update_item' else ('new',row['id']) for row in rows}
-            risky = len(affected)>=threshold or any(row['arguments']['scope']!='specific' or row['operation']=='delete_reminder' for row in rows)
+            risky = len(affected)>=threshold or any(row['arguments']['scope']!='specific' or row['operation'] in ('delete_reminder','delete_calendar_event') for row in rows)
             targets = {ident for kind,ident in affected if kind=='item'}
             for trace in conn.execute("SELECT arguments,result FROM app.chat_tool_executions WHERE owner_id=%s AND turn_id=%s AND name='find_items'",(self.user.id,turn['id'])):
                 data = trace['result'].get('data',{})
@@ -143,8 +149,9 @@ class Actions:
                 if trace['arguments'].get('query') is None and not data.get('has_more') and len(ids)>1 and ids.issubset(targets): risky = True
             if risky:
                 identifier = str(uuid4())
-                payload = {'action_ids':[row['id'] for row in rows],'preview':[self.preview(row) for row in rows],
-                    'controls':[{'id':str(uuid4()),'kind':kind,'label':label} for kind,label in [('confirm','Confirm'),('cancel','Cancel')]],'known_intent':'Execute the fixed validated item preview.'}
+                payload = {'action_ids':[row['id'] for row in rows],'preview':[self.preview(row,turn['timezone']) for row in rows],
+                    'controls':[{'id':str(uuid4()),'kind':kind,'label':label} for kind,label in [('confirm','Confirm'),('cancel','Cancel')]],'known_intent':'Execute the fixed validated item preview.',
+                    'invalid_items':next((row['arguments']['_batch_invalid'] for row in rows if row['arguments'].get('_batch_invalid')),[])}
                 conn.execute("INSERT INTO app.agent_interactions(id,owner_id,conversation_id,turn_id,kind,status,question,payload,created_at,expires_at) VALUES(%s,%s,%s,%s,'confirmation','pending',%s,%s,%s,%s)",
                     (identifier,self.user.id,turn['conversation_id'],turn['id'],f'Confirm these {len(rows)} actions?',Jsonb(payload),now(),now()+timedelta(minutes=15)))
                 conn.execute("UPDATE app.agent_actions SET status='pending_confirmation' WHERE owner_id=%s AND turn_id=%s AND attempt=%s AND status='planned'",(self.user.id,turn['id'],turn['attempt']))
@@ -160,11 +167,16 @@ class Actions:
                 for row in rows:
                     if row['status']=='succeeded': continue
                     args = dict(row['arguments']); before = None
+                    if row['operation'] in CALENDAR_WRITES:
+                        conn.execute("UPDATE app.agent_actions SET status='ready' WHERE owner_id=%s AND id=%s",(self.user.id,row['id']))
+                        continue
                     if row['operation'] in scheduling_actions.OPERATIONS:
                         if row['operation']=='create_reminder' and args.get('item_action_key'):
                             if args['item_action_key'] not in created: raise RecordConflict('The parent must be created before its reminder.')
                             args['item_id']=created[args['item_action_key']]
                         result = scheduling_actions.execute(conn,self.user,row['operation'],args,row['id'])
+                        from backend.postgres.notification_actions import attach
+                        attach(conn,self.user,row,args,result)
                         conn.execute("UPDATE app.agent_actions SET status='succeeded',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,row['id']))
                         continue
                     recurrence_before = None
@@ -205,6 +217,8 @@ class Actions:
                         saved = scheduling.state(conn,self.user,'task',after['id'])
                         if saved['rules'] or recurrence_before:
                             result.update(recurrence_before=recurrence_before,recurrence_after=saved,recurrence_kind='task')
+                    from backend.postgres.notification_actions import attach
+                    attach(conn,self.user,row,args,result)
                     conn.execute("UPDATE app.agent_actions SET status='succeeded',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,row['id']))
         except (HTTPException,ValueError,ValidationError) as failure:
             for row in rows:
@@ -265,14 +279,28 @@ class Actions:
                 normalized = text.casefold().strip().strip('.!')
                 pending = conn.execute("SELECT count(*) AS n FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s AND kind='confirmation' AND status='pending'",(self.user.id,turn['conversation_id'])).fetchone()['n']
                 consent = trusted and trusted['kind']==args.decision or pending==1 and normalized in ({'yes','confirm','yes please','go ahead','do it'} if args.decision=='confirm' else {'no','cancel','no thanks','never mind'})
-                if args.decision not in ('confirm','cancel') or not consent: return error('confirmation_required','Confirm or cancel the fixed preview explicitly.')
-                if selection and (selection.get('reminder_choices') or selection.get('creation_choices')): return error('feature_unavailable','Reminder choices and batch editing are not migrated. Cancel and submit a corrected workspace request.')
+                if payload.get('calendar_conflict') and args.decision=='answer': consent=True
+                if args.decision not in ('confirm','cancel','answer') or args.decision=='answer' and not payload.get('calendar_conflict') or not consent: return error('confirmation_required','Confirm or cancel the fixed preview explicitly.')
                 source = self.store.turn(conn,turn['conversation_id'],row['turn_id'])
-                rows = [record for record in self.rows(conn,row['turn_id']) if record['id'] in payload['action_ids']]
+                rows = conn.execute('SELECT a.* FROM app.agent_actions a JOIN app.chat_turns t ON t.owner_id=a.owner_id AND t.id=a.turn_id WHERE a.owner_id=%s AND t.conversation_id=%s AND a.id=ANY(%s) ORDER BY a.sequence',(self.user.id,turn['conversation_id'],payload['action_ids'])).fetchall()
+                if args.decision=='confirm' and selection and selection.get('creation_choices'):
+                    from backend.postgres.creation_batches import apply_choices
+                    failure = apply_choices(conn,self,rows,selection['creation_choices'])
+                    if failure: return failure
+                    rows = [record for record in rows if record['status']!='cancelled']
+                if args.decision=='confirm' and selection and selection.get('reminder_choices'):
+                    from backend.postgres.notification_actions import choices
+                    try: choices(conn,self.user,rows,selection['reminder_choices'],turn['timezone'])
+                    except ValueError: return error('invalid_choices','Use reminder choices from this fixed preview.')
+                if payload.get('calendar_conflict') and args.decision=='confirm':
+                    for record in rows:
+                        record['arguments']={**record['arguments'],'_approved_conflicts':payload['conflict_signatures']}
+                        conn.execute('UPDATE app.agent_actions SET arguments=%s WHERE owner_id=%s AND id=%s',(Jsonb(record['arguments']),self.user.id,record['id']))
                 if args.decision=='confirm': self.execute(conn,source,rows)
                 else:
                     for record in rows: conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND id=%s AND status='pending_confirmation'",(self.user.id,record['id']))
-                conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
+                if args.decision!='answer': conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
+                else: payload['answer']=text
             else:
                 for kind,ident in [('routine',args.selected_routine_id),('reminder',args.selected_reminder_id)]:
                     if ident is not None:
@@ -286,6 +314,10 @@ class Actions:
             return {'ok':True,'kind':row['kind'],'decision':args.decision,'interaction_id':row['id'],'actions':self.blocks(conn,turn)}
 
     def undo(self, cid, request_id, action_id=None, turn_id=None):
+        if action_id:
+            with self.store.transaction() as conn:
+                saved=conn.execute('SELECT a.operation FROM app.agent_actions a JOIN app.chat_turns t ON t.owner_id=a.owner_id AND t.id=a.turn_id WHERE a.owner_id=%s AND t.conversation_id=%s AND a.id=%s',(self.user.id,str(cid),str(action_id))).fetchone()
+            if saved and saved['operation'] in CALENDAR_WRITES: return self.calendar.undo(cid,request_id,action_id)
         with self.store.transaction() as conn:
             self.store.conversation(conn,cid,True)
             self.store.expire(conn,cid)
@@ -300,8 +332,12 @@ class Actions:
             if not rows: raise HTTPException(404,'Action or action turn not found')
             changed, undone = {}, []
             for row in rows:
+                if row['operation'] in CALENDAR_WRITES: continue
                 if row['undo_at'] or row['status']!='succeeded': continue
                 result = row['result']; after = result['after']; ident = result['resource_id']
+                from backend.postgres.notification_actions import check_undo,cancel
+                check_undo(conn,self.user,row)
+                cancel(conn,self.user,row['id'])
                 if 'recurrence_after' in result or result.get('reminder_state'):
                     scheduling_actions.reverse(conn,self.user,result)
                     conn.execute('UPDATE app.agent_actions SET undo_at=%s WHERE owner_id=%s AND id=%s',(now(),self.user.id,row['id']))
@@ -313,7 +349,7 @@ class Actions:
                     conflict('undo_conflict','The item changed after this action. Undo will not overwrite newer work.')
                 before = result['before']
                 if before is None:
-                    if conn.execute('SELECT 1 FROM app.reminders WHERE owner_id=%s AND item_id=%s UNION ALL SELECT 1 FROM app.recurrence_rules WHERE owner_id=%s AND item_id=%s UNION ALL SELECT 1 FROM app.notification_rules WHERE owner_id=%s AND source_kind=\'item\' AND source_id=%s LIMIT 1',(self.user.id,ident,self.user.id,ident,self.user.id,str(ident))).fetchone():
+                    if conn.execute('SELECT 1 FROM app.reminders WHERE owner_id=%s AND item_id=%s UNION ALL SELECT 1 FROM app.recurrence_rules WHERE owner_id=%s AND item_id=%s UNION ALL SELECT 1 FROM app.notification_rules WHERE owner_id=%s AND source_kind=\'item\' AND source_id=%s AND enabled LIMIT 1',(self.user.id,ident,self.user.id,ident,self.user.id,str(ident))).fetchone():
                         conflict('undo_dependencies','The item has dependent records. Undo is blocked until those dependencies can be handled safely.')
                     conn.execute('DELETE FROM app.items WHERE owner_id=%s AND id=%s AND revision=%s',(self.user.id,ident,current['revision']))
                 else:

@@ -146,6 +146,11 @@ class ChatMessage(ChatModel):
 class ConversationSummary(ChatModel):
     id: UUID
     is_temporary: bool = False
+    last_user_activity_at: datetime | None = None
+    retired_at: datetime | None = None
+    history_deleted_at: datetime | None = None
+    temporary_managed: bool = False
+    archived_import_id: UUID | None = None
     title: str
     created_at: datetime
     updated_at: datetime

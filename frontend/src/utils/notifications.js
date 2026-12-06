@@ -1,12 +1,12 @@
-import { readChatState, writeChatState } from './chat.js'
+import { bindChatState } from './chat.js'
 
 export function browserSupport() {
   return typeof window !== 'undefined' && window.isSecureContext && 'Notification' in window
 }
 
-export function notificationDevice() {
-  let id = readChatState('notifications.device', null)
-  if (!id) { id = crypto.randomUUID(); writeChatState('notifications.device', id) }
+export function notificationDevice(storage = bindChatState()) {
+  let id = storage.read('notifications.device', null)
+  if (!id) { id = crypto.randomUUID(); storage.write('notifications.device', id) }
   return id
 }
 

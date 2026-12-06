@@ -1,6 +1,7 @@
 """Phase-one application: unported endpoints never fall back to shared SQLite."""
 from contextlib import asynccontextmanager
 import os
+import logging
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -11,29 +12,60 @@ from backend.api.items import item_timezone
 from backend.schemas import ItemCreate, ItemUpdate, ItemRead, ItemSection, ItemType, CaptureCreate, CaptureResult, ClearedPage
 from backend.services.records import RecordConflict
 from backend.postgres import database, items
+from backend.postgres.startup import diagnostic
+
+log = logging.getLogger(__name__)
 
 
 def create_app(pool=None, verifier=current_user):
     @asynccontextmanager
     async def lifespan(app):
         managed = pool is None
-        app.state.pool = pool or database.make_pool()
+        chat_cleanup = None
+        app.state.pool = None
+        stage = 'configuration'
         try:
+            app.state.pool = pool or database.make_pool()
             if managed:
+                stage = 'pool_open'
                 app.state.pool.open(wait=True)
+                stage = 'runtime_validation'
                 database.check_runtime(app.state.pool)
+                stage = 'cleanup_initialization'
+                from backend.services.conversation_cleanup import start
+                chat_cleanup = start(postgres=True)
+                log.info('PostgreSQL notification scheduling runs only in the separate backend.notification_worker process.')
+            stage = 'serving'
             yield
-        except Exception:
+        except Exception as error:
             if managed:
-                raise RuntimeError('PostgreSQL application failed; verify migrations, runtime privileges and configuration. Connection details are not logged.') from None
+                code, sqlstate = diagnostic(error, stage)
+                log.error('PostgreSQL lifecycle failed: stage=%s code=%s sqlstate=%s', stage, code, sqlstate)
+                raise RuntimeError(f'PostgreSQL application failed: stage={stage}, code={code}, sqlstate={sqlstate}. Connection details are not logged.') from None
             raise
         finally:
-            if managed:
+            if chat_cleanup:
+                chat_cleanup.shutdown(wait=True)
+            if managed and app.state.pool is not None:
                 app.state.pool.close()
 
+    from backend.services.calendar_logging import install
+    install()
     app = FastAPI(lifespan=lifespan)
+    from psycopg import Error as PostgresError
+    from psycopg_pool import PoolTimeout
+    @app.exception_handler(PostgresError)
+    @app.exception_handler(PoolTimeout)
+    async def database_failure(request,error):
+        return JSONResponse(status_code=503,headers={'Cache-Control':'no-store'},content={'detail':{'code':'database_unavailable','message':'Persistence is unavailable. Reload saved state before retrying.','retryable':True}})
+    from backend.services.calendar_errors import CalendarFailure
+    @app.exception_handler(CalendarFailure)
+    async def calendar_failure(request,error):
+        headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}
+        if error.retry_after is not None: headers['Retry-After']=str(error.retry_after)
+        return JSONResponse(status_code=error.status,headers=headers,content={'detail':{'code':error.code,'message':error.message,'retryable':error.retryable}})
     app.add_middleware(CORSMiddleware, allow_origins=[value.strip() for value in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173').split(',') if value.strip()],
-        allow_methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'], allow_headers=['Authorization','Content-Type'])
+        allow_credentials=True, allow_methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'], allow_headers=['Authorization','Content-Type','X-Dehaze-Calendar','Idempotency-Key','If-Match'])
     router = APIRouter()
     def db(request: Request):
         return request.app.state.pool
@@ -84,10 +116,16 @@ def create_app(pool=None, verifier=current_user):
     app.include_router(chat_router(verifier,db))
     from backend.postgres.scheduling_routes import router as scheduling_router
     app.include_router(scheduling_router(verifier,db))
+    from backend.postgres.calendar_routes import router as calendar_router
+    app.include_router(calendar_router(verifier,db))
+    from backend.postgres.screenshot_routes import router as screenshot_router
+    app.include_router(screenshot_router(verifier,db))
+    from backend.postgres.notification_routes import router as notification_router
+    app.include_router(notification_router(verifier,db))
 
     @app.get('/health/live')
     def live():
-        return {'status':'ok', 'database':'postgresql', 'milestone':'scheduling-routines'}
+        return {'status':'ok', 'database':'postgresql', 'milestone':'calendar-per-user'}
     @app.get('/health/ready')
     def ready(pool=Depends(db)):
         try:

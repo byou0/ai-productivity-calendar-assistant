@@ -30,8 +30,6 @@ def view(row, timezone_name=None, context=None):
 
 
 def insert(conn, user, item, capture_id=None):
-    if item.notification and item.notification.enabled:
-        raise HTTPException(503, 'Notification-rule creation is not migrated yet. No item was created.')
     if capture_id is not None and not conn.execute('SELECT id FROM app.captures WHERE owner_id=%s AND id=%s', (user.id, capture_id)).fetchone():
         raise HTTPException(404, 'Capture not found')
     fields = create_fields(item, capture_id)
@@ -42,7 +40,13 @@ def insert(conn, user, item, capture_id=None):
     if item.recurrence_schedule:
         from backend.postgres import scheduling
         scheduling.version(conn,user,'task',row['id'],item.recurrence_schedule,datetime.now(timezone.utc))
-    return get(conn,user,row['id'])
+    saved=get(conn,user,row['id'])
+    if item.notification and item.notification.enabled:
+        from backend.postgres.notifications import create as create_rule
+        from backend.notification_schemas import RuleCreate
+        from uuid import uuid4
+        create_rule(conn,user,RuleCreate(**item.notification.model_dump(),source_kind='item',source_id=str(row['id']),expected_revision=row['revision'],request_id=uuid4()))
+    return saved
 
 
 def get(conn, user, ident, lock=False):

@@ -1,3 +1,4 @@
+import { workspaceScope } from '../auth/workspace.js'
 import { displayDate, displayTime, localDateKey, shiftDate, toLocalInput } from './dates.js'
 
 export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -125,8 +126,9 @@ export function shouldRetainOperation(error) {
 }
 
 export function operationStorage(accountId, storage) {
+  const scope = workspaceScope()
   if (!storage) { try { storage = window.sessionStorage } catch { storage = {} } }
-  const key = `dehaze-calendar-pending:${accountId}`
+  const key = `dehaze-calendar-pending:${scope.namespace}${accountId}`
   return {
     load() {
       try {
@@ -137,7 +139,7 @@ export function operationStorage(accountId, storage) {
           && (value.kind === 'create' || value.event?.id && value.event?.etag) ? value : null
       } catch { return null }
     },
-    save(operation) { try { storage.setItem(key, JSON.stringify(operation)) } catch { /* In-memory retry remains available. */ } },
-    clear() { try { storage.removeItem(key) } catch { /* Local storage can be unavailable. */ } },
+    save(operation) { if (!scope.active()) return; try { storage.setItem(key, JSON.stringify(operation)) } catch { /* In-memory retry remains available. */ } },
+    clear() { if (!scope.active()) return; try { storage.removeItem(key) } catch { /* Local storage can be unavailable. */ } },
   }
 }

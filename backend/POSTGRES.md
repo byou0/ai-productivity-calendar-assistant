@@ -1,4 +1,4 @@
-# PostgreSQL and verified authentication ? milestones 1?3
+# PostgreSQL and verified authentication ? milestones 1?5
 
 PostgreSQL mode supports authenticated ordinary Items/Captures and persistent
 Chat, recurring tasks, attached reminders, and scheduled/passive routines. Without `DATABASE_URL`, the existing single-workspace SQLite application
@@ -63,9 +63,8 @@ Passive routines have no automatic overdue status; elapsed time is derived from
 actual marks. Pausing, resuming, and editing preserve versioned history.
 
 Attached reminders support date-only sticky and timed records, timezone, original
-wording, dismissal and restoration. This milestone stores instructions only: it
-starts no scheduler or delivery worker, and enabled notification-rule creation
-still fails explicitly. Notification suggestions/controls are not migrated.
+wording, dismissal and restoration. Migration 0005 adds notification-rule creation,
+confirmation choices and a dedicated delivery worker; see NOTIFICATIONS.md.
 
 Scheduling actions journal before/after parent, rule and mark state. Undo covers
 creation, edits, pause/resume, occurrence marks, recurrence changes, and reminder
@@ -84,10 +83,58 @@ project the owner's matching candidates before pagination. Large recurring
 workspaces may need batched state reads/indexed projections later; no task list is
 injected wholesale into the model prompt.
 
-Not migrated: notification rules/delivery, Calendar OAuth/events, OCR, agent item
-deletion, message editing, rich batch editing, and usage-diagnostic persistence.
+Not migrated: agent item deletion, message editing,
+advanced batch editing, and usage-diagnostic persistence. Screenshot extraction and
+reviewed batch creation are supported; see [SCREENSHOT_IMPORT.md](SCREENSHOT_IMPORT.md).
 Unsupported endpoints/tools fail explicitly without SQLite fallback. This is not
 yet a complete backend for every frontend feature.
+
+## Milestone 4: per-user Google Calendar
+
+The existing Calendar service and official Google transport now accept request-scoped
+persistence. PostgreSQL binding requires verified identity and never falls back to
+SQLite. One Google connection, preferred calendar, OAuth state and operation ledger
+are stored per application owner. Encrypted token format and encryption key are
+unchanged; existing local credentials are not imported or assigned to new users.
+`GOOGLE_LOCAL_ACCOUNT_ID` is used only by SQLite development mode.
+
+The existing `/calendar/accounts/{account_id}/...` contracts remain available;
+`account_id` must equal the verified JWT subject. `/calendar/config` returns that
+owner's ID and `local_development_only=false`. Read/list/preference/create/update/
+delete operations share the same service, permission checks, exact ETags and stable
+operation keys. SQL transactions end before Google HTTP calls. Account-row locks
+serialize operation claims; possible execution is durably marked before sending.
+Timeout/crash recovery retains the original deterministic event ID/operation marker.
+This is not atomic across Google and PostgreSQL.
+
+OAuth initiation requires JWT, trusted Origin (when present), and the existing
+mutation opt-in header. The returned popup URL has a sealed, expiring ticket;
+a separate browser challenge is delivered only to the authenticated initiator.
+The backend popup exchanges that challenge with its opener using exact origin
+and window-source checks. A same-origin POST validates its stored hash before
+setting the HttpOnly, SameSite=Lax callback cookie (Secure for HTTPS).
+Google callback identity comes only from that sealed, short-lived continuation
+of the JWT-authenticated initiation, plus matching one-use DB state, browser hash,
+PKCE verifier and account generation. Redirects never carry Supabase tokens.
+If an Authorization header is supplied on continuation/callback, it must match
+the initiating owner. The top-level popup flow avoids third-party cookie storage.
+
+AI Calendar reads, proposals, fixed-target confirmations, conflict consent,
+external results and retry recovery are enabled. Conflict checks cover only the
+selected/preferred calendar and do not guarantee against concurrent Google changes.
+Deletion always requires confirmation. Creation and sufficiently represented
+updates support individual ETag-protected Undo; deleted events are not recreated.
+Grouped workspace Undo skips Calendar actions; reverse those individually.
+Local results remain committed if a later external action fails and are not replayed.
+Notification suggestions and event reminder invalidation are supported after migration
+0005. Calendar writes retain independent idempotency and ETag protection.
+
+Configure HTTPS `GOOGLE_OAUTH_REDIRECT_URI`, exact `CORS_ALLOWED_ORIGINS`, the server-only
+web-client file and stable `GOOGLE_TOKEN_ENCRYPTION_KEY`. Optional
+`GOOGLE_OAUTH_FRONTEND_RETURN_URL` must use an allowed frontend origin. See
+[Calendar configuration](CALENDAR.md). No additional schema migration is needed.
+Manual validation with real Supabase sessions and Google consent is still required;
+automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
 
 ## Setup
 
@@ -139,10 +186,10 @@ yet a complete backend for every frontend feature.
    uvicorn backend.main:app --host 0.0.0.0 --port 8000
    ```
 
-   Use `Authorization: Bearer ACCESS_TOKEN` for Items/Captures. Frontend Supabase
-   sign-in/session wiring is a later milestone; the current frontend does not
-   automatically supply this header. Do not put database URLs or server secrets
-   into Vite variables. Remote database URLs must explicitly specify TLS
+   The frontend Supabase session controller now supplies `Authorization: Bearer`
+   automatically to the existing API transport. Configure public variables as
+   described in [frontend setup](../frontend/README.md#supabase-authentication-and-postgresql-mode).
+   Do not put database URLs or server secrets into Vite variables. Remote database URLs must explicitly specify TLS
    (`sslmode=require` at minimum; prefer certificate verification where available).
 
 ### Supabase shared Session pooler
@@ -213,7 +260,7 @@ composite foreign keys, rollback, lifecycle and concurrent revision handling, th
 drops **only** those generated test resources. Never use a production database.
 
 `/health/live` identifies this limited mode; `/health/ready` checks database access.
-The notification scheduler does not start in PostgreSQL mode. Migration of notification/Calendar/OCR repositories and deployed OAuth requires a separate milestone.
+The PostgreSQL API does not start an embedded notification scheduler. After migration 0005, run the separate notification worker; see [NOTIFICATIONS.md](NOTIFICATIONS.md). Calendar, screenshot review and notifications use owner-scoped PostgreSQL repositories.
 
 ### Safe verification against an existing development project
 
@@ -254,7 +301,7 @@ service-role credentials or shared JWT secret are needed.
 Provider references: [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys),
 [psycopg prepared statements and poolers](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html).
 
-### Opt-in hosted-development chat tests
+### Opt-in hosted-development workspace, Chat and Calendar tests
 
 With the authorized development runtime `DATABASE_URL` configured, run:
 
@@ -263,9 +310,123 @@ $env:RUN_DEVELOPMENT_CHAT_TESTS = "1"
 python -m unittest backend.postgres.tests.test_development_chat -v
 ```
 
-These tests use real PostgreSQL and the restricted runtime role, mock OpenAI and
+These tests use real PostgreSQL and the restricted runtime role, mock Google/OpenAI and
 JWT key retrieval, create unique canary owners, and delete only those generated
 owner roots. No migrations, schema changes, Google requests or paid model calls
 are made. Never run against production. A connection outage can prevent cleanup;
 retain the reported canary IDs for exact cleanup rather than deleting by title.
 The default discovery command skips this opt-in suite and local-admin fixtures.
+
+
+### Temporary Quick Capture retention
+
+Migration `0003_temporary_conversation_lifecycle.sql` adds a separate user-activity
+clock, retirement/deletion markers, and an automatic-cleanup eligibility flag.
+Existing conversations are backfilled from user-message timestamps and remain
+protected from automatic history deletion. Permanent conversations are exempt.
+Do not enable deletion of legacy records without separate authorization.
+
+Apply through the existing explicit migration command, separately from API
+startup. Migration 0003 was applied and verified on the development project; do
+not edit its SQL now that its checksum is recorded. Migrations 0001/0002 remain
+unchanged.
+
+Global cleanup is available only to `dehaze_chat_maintenance`, an execution-only
+LOGIN role with NOSUPERUSER, NOBYPASSRLS, NOINHERIT, NOCREATEDB, NOCREATEROLE,
+NOREPLICATION, no memberships, and no direct application table/sequence access.
+Provision this role separately before migrating a new environment, initially
+NOLOGIN, with a modest connection limit (8 accommodates development Session-pooler
+connections). Assign a separate generated password and enable LOGIN securely.
+Do not reuse the API or administrator password.
+
+The API role `dehaze_api` cannot execute global cleanup. Migration 0003 revokes
+PUBLIC/default grants and ordinary application-role execution on the cleanup
+function. The context accessor `app.current_owner()` is granted to the API role,
+not PUBLIC or maintenance. Custom runtime-role names need an explicit accessor
+grant, never a cleanup grant. Startup rejects an API role with global cleanup
+execution and rejects a maintenance identity with unsafe privileges.
+
+`app.cleanup_temporary_conversations()` is a narrowly scoped SECURITY DEFINER
+function owned by the migration role. Only its owner has privileged table access;
+the maintenance login never gets BYPASSRLS. It accepts no targets, identities,
+dates, or SQL, returns only an aggregate count, uses pg_catalog-only search_path
+and schema-qualified tables, and locks at most 25 eligible conversations using
+FOR UPDATE SKIP LOCKED. Function creation, PUBLIC revocation, and explicit grants
+commit in one migration transaction: no publicly callable interval is exposed.
+
+Configure backend-only `CHAT_MAINTENANCE_DATABASE_URL` with the maintenance login.
+On the Supabase Session pooler its username is
+`dehaze_chat_maintenance.PROJECT_REF`, not the bare role name. Keep TLS enabled.
+This connection is independent of `DATABASE_URL`; cleanup never falls back to
+that connection or `MIGRATION_DATABASE_URL`. Missing/invalid maintenance credentials
+log a safe disabled message and leave API expiration enforcement operational.
+Keep migration credentials out of deployed runtime environments.
+
+Each managed API process can run a 60-second wake-up using its separate bounded
+maintenance pool; database row locks coordinate processes. No separate OS process
+is required. A separately isolated worker is an optional deployment hardening
+choice if maintenance credentials must not reside in API-process memory. `CHAT_CLEANUP_ENABLED=0` disables the wake-up (not request
+expiration). A continuously running backend instance is required for timely
+cleanup on Railway/Render; suspended instances catch up after restart. No extra
+service is required. Active processing and uncertain external actions/Undo defer
+cleanup. Notification rules retain their scheduling data but are detached from
+deleted action-journal records. A minimal tombstone remains to fence stale IDs.
+
+
+Opt-in real development lifecycle checks (synthetic owners, exact-owner cleanup):
+
+```powershell
+$env:RUN_DEVELOPMENT_LIFECYCLE_TESTS = "1"
+$env:CHAT_CLEANUP_ENABLED = "0"
+python -c "from dotenv import load_dotenv; load_dotenv('.env'); import unittest; unittest.main(module='backend.postgres.tests.test_development_lifecycle', verbosity=2)"
+```
+
+Run from the repository root with the backend virtual environment active.
+The command loads both backend URLs without printing credentials. These tests use the real
+restricted API and maintenance roles, mock JWT verification keys and OpenAI,
+never invoke Google, and create/delete only exact generated synthetic owners.
+The default test discovery skips remote checks. Never run them against production.
+
+
+### One-time SQLite workspace import (migration 0004)
+
+[Importer instructions](IMPORT_SQLITE.md) cover the explicit inspect/review/apply
+workflow. Migration `0004_workspace_import.sql` adds owner-scoped provenance,
+ID maps and a one-import-per-owner ledger, plus a read-only conversation archive
+marker. It makes no source-data import and grants no new maintenance privileges.
+Migration 0004 is applied and verified on development Supabase. The reviewed
+one-time demo workspace import is complete. Future imports still require their
+own reviewed manifest, explicit destination UUID/hash confirmation, and exclusion
+acknowledgment; never rerun an already committed workspace import.
+
+The dry-run CLI supports the existing 0001?0003 schema without writes. All normal
+backend mutation paths reject imported conversations at the repository boundary;
+new conversations and workspace resources keep their existing behavior. Imported
+permanent messages remain readable, while expired temporary conversation history
+is excluded without removing the resources it created.
+
+
+### Sanitized startup diagnostics
+
+Run FastAPI from the repository root using the backend virtual environment:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
+```
+
+Startup errors report a static stage (`configuration`, `pool_open`,
+`runtime_validation`, or `cleanup_initialization`), an allowlisted diagnostic
+code, and SQLSTATE when available. They never include arbitrary driver exception
+messages, SQL statements, credentials, or connection strings. Migration failures
+distinguish `migration_missing` from `migration_checksum_mismatch`; other codes
+identify unsafe roles/grants, permission failures, incomplete schemas, connection
+failures, pool timeouts, and missing startup dependencies. Share only this safe
+summary when reporting a recurring startup error. Do not edit applied migrations
+or grant privileges merely to suppress startup validation. Environment variables
+continue to take precedence over the root .env, so restart after configuration
+changes and use the documented virtual environment.
+
+
+## PostgreSQL notifications
+
+Migration 0005 and the dedicated `backend.notification_worker` restore rules, persistent inbox/dismissal, browser receipts and confirmed reminder choices. The execution-only `NOTIFICATION_MAINTENANCE_DATABASE_URL` is separate from API and chat-cleanup credentials; ordinary requests cannot invoke global dispatch. See [NOTIFICATIONS.md](NOTIFICATIONS.md) for provisioning, worker configuration and verification.

@@ -152,6 +152,7 @@ class AuthorizationStart(BaseModel):
 
 
 class CalendarClientConfig(BaseModel):
+    local_development_only: bool = True
     account_id: str
     oauth_callback_uri: str
 

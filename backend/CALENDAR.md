@@ -2,12 +2,12 @@
 
 Calendar endpoints operate directly on Google Calendar. They do not create or
 synchronize local tasks, notes, or reminders. The React Calendar page supports manual
-operations; AI calendar tools are not enabled. Interactive schemas are available
+operations and the shared AI Calendar tools. Interactive schemas are available
 at **http://localhost:8000/docs**.
 
-## Local development boundary
+## SQLite local development boundary
 
-The application does not have user authentication. `local-dev` is an explicit
+SQLite mode does not provide application user authentication. `local-dev` is an explicit
 local profile, not an authenticated user. Calendar routes accept only loopback
 clients/hosts and the configured profile. Bind Uvicorn to `127.0.0.1`; do not put
 these endpoints behind a public proxy. Profile IDs are not passwords or authorization.
@@ -387,3 +387,75 @@ operations; `calendar_google.py` owns the Google client/ETag/error boundary;
 callback access logs. `repositories/calendar.py` owns additive SQLite tables
 `calendar_accounts`, `calendar_oauth_states`, and `calendar_operations`.
 Existing tables and experimental credentials/tokens are preserved.
+
+## PostgreSQL deployment and per-user OAuth
+
+PostgreSQL Calendar routes require a verified Supabase access token. The account ID
+returned by `/calendar/config` is the JWT subject; caller-selected profiles cannot
+select another user's credentials. The server stores one separately encrypted
+Google connection per application user. `GOOGLE_LOCAL_ACCOUNT_ID` is ignored in
+PostgreSQL mode. No old SQLite tokens are imported automatically.
+
+Configure the backend environment, using your actual deployment domains:
+
+```dotenv
+GOOGLE_OAUTH_REDIRECT_URI="https://YOUR_BACKEND_DOMAIN/calendar/oauth/callback"
+CORS_ALLOWED_ORIGINS="https://YOUR_FRONTEND_DOMAIN"
+# Optional fixed popup destination after successful authorization:
+GOOGLE_OAUTH_FRONTEND_RETURN_URL="https://YOUR_FRONTEND_DOMAIN/#calendar"
+```
+
+Keep `GOOGLE_OAUTH_CLIENT_FILE` pointing to the server's Web application client JSON
+(for example a deployment secret file), and retain the existing private
+`GOOGLE_TOKEN_ENCRYPTION_KEY`. All backend instances must use the same key. Never
+put either secret in a Vite environment variable. Register the exact HTTPS callback
+in Google Cloud's **Web application** OAuth client and its downloaded JSON.
+Enable Calendar API and the two existing scopes listed above. Add test users while
+the consent app is in testing; production consent/verification requirements depend
+on Google's publishing configuration.
+
+The Vercel and Railway/Render hostnames may differ. The frontend calls Connect with
+its Supabase bearer token, cookies enabled, and `X-Dehaze-Calendar: 1`. It opens the
+returned backend popup URL, then responds to an exact-origin/window-source message
+with the separate browser challenge. The backend validates that challenge before
+setting a first-party HttpOnly callback cookie and redirecting to Google. This
+preserves browser binding without depending on third-party cookie acceptance.
+The callback consumes one-use state and the encrypted PKCE verifier; no Supabase
+JWT, Google access token or refresh token is passed through frontend redirects.
+The callback's narrowly scoped continuation is not a general API login session.
+If setting a frontend Cross-Origin-Opener-Policy, use an OAuth-compatible policy
+such as `same-origin-allow-popups` so the initial popup handshake keeps its opener.
+
+The new `/calendar/oauth/start` GET/POST routes are browser handoff endpoints, not
+ordinary application mutations: they accept only an expiring sealed initiation
+ticket plus a separately delivered browser challenge before issuing the callback
+cookie. Initiation remains JWT-protected. Callback/start queries are redacted in
+Uvicorn logs; configure deployment proxy/access logs to redact these query strings
+too. Do not collect authorization URLs, browser challenges, cookies or Google codes
+in analytics. Responses use no-store and no-referrer policies.
+
+Event operations retain bounded pagination, timeouts, permission validation,
+ETag checks and per-owner idempotency. Retry the same logical write with the same
+key. Google and PostgreSQL cannot commit atomically; saved operation markers recover
+possibly completed writes. Automatic token refresh is generation-checked so it
+cannot resurrect disconnected credentials. A disconnect concurrent with a request
+already sent to Google cannot retract that external request.
+
+AI event creation/rescheduling checks overlaps on the selected calendar. Consent
+allows the fixed conflicts; materially changed conflicts require review again.
+Supported creation/update Undo uses saved event IDs and ETags. Delete Undo is
+unavailable. App notification delivery/rules and OCR are still unmigrated; enabled
+notification dependencies fail explicitly rather than using SQLite.
+
+Manual acceptance checks before deployment:
+
+1. Sign in as two different Supabase users and connect distinct Google accounts.
+2. Complete the popup consent flow from the deployed frontend; confirm the correct
+   user connects and the popup returns to the configured frontend (if enabled).
+3. Select a calendar, list events, refresh an expired token, and disconnect/reconnect.
+4. Verify another user's account path is rejected. In a dedicated test calendar,
+   manually authorize a create/edit/delete/Undo check and verify stale ETag handling.
+5. Check popup blockers, mobile/split windows, and deployment log redaction.
+
+Automated tests mock Google; they do not establish that deployed HTTPS, real consent,
+proxy headers, or live Supabase login are correctly configured.

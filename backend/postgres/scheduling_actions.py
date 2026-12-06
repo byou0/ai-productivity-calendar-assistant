@@ -63,7 +63,7 @@ def reverse(conn,user,result):
     if current!=after: raise RecordConflict('The task/routine or its history changed. Undo newer changes first.')
     table,column=scheduling.target(kind)
     if before is None:
-        dependencies=conn.execute('SELECT 1 FROM app.notification_rules WHERE owner_id=%s AND source_kind=%s AND source_id=%s LIMIT 1',(user.id,'routine' if kind=='routine' else 'item',str(ident))).fetchone()
+        dependencies=conn.execute('SELECT 1 FROM app.notification_rules WHERE owner_id=%s AND source_kind=%s AND source_id=%s AND enabled LIMIT 1',(user.id,'routine' if kind=='routine' else 'item',str(ident))).fetchone()
         if dependencies or kind=='task' and conn.execute('SELECT 1 FROM app.reminders WHERE owner_id=%s AND item_id=%s LIMIT 1',(user.id,ident)).fetchone(): raise RecordConflict('Dependent records prevent safe Undo.')
         conn.execute(f'DELETE FROM app.{table} WHERE owner_id=%s AND id=%s',(user.id,ident)); return
     prior_marks={mark['id'] for mark in before['marks']}; prior_rules={rule['id'] for rule in before['rules']}

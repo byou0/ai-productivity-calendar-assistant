@@ -38,7 +38,7 @@ class ScreenshotRequest(BaseModel):
 
 class Suggestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: Literal['task', 'event', 'scheduled_routine', 'passive_routine']
+    kind: Literal['task', 'note', 'event', 'scheduled_routine', 'passive_routine']
     title: str = Field(min_length=1, max_length=1024)
     description: str | None
     location: str | None
@@ -85,6 +85,7 @@ generate guessed occurrences. Explicit timezones use IANA names;
 otherwise null. The user will review and correct these drafts before saving.'''
 INSTRUCTIONS += '\nSet needs_clarification=true when essential recurrence information is missing. Never replace incomplete scheduled recurrence with a passive routine.'
 INSTRUCTIONS += '\nFor recurrence timezone absent from the source, use the supplied applicable timezone and label recurrence.timezone in inferred_fields. Preserve extracted scheduled start/end times for routines too.'
+INSTRUCTIONS += '\nReference material or ideas without an actionable obligation may be notes. Preserve their source text; do not invent a task deadline merely to classify them.'
 INSTRUCTIONS += '\nIf an exact reminder request accompanies a task, preserve it in reminder, not as a fabricated task deadline. A specific day without a time uses remind_date; use remind_at only for an explicit exact time. Ambiguous reminder windows stay in description with a warning, not an arbitrary scheduled notification. Routines/events use optional notification suggestions at review, not standalone task reminders.'
 
 def normalized_image(encoded):

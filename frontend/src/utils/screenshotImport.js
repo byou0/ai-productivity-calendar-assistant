@@ -47,14 +47,18 @@ export function taskPayload(row) {
 
 export function creationProposal(row) {
   if (!row.title.trim()) throw new Error('Enter a title.')
-  if (row.suggestion.needs_clarification && !row.recurrence) throw new Error('Complete the missing recurrence schedule before reviewing this item.')
+  if (row.kind !== 'note' && row.suggestion.needs_clarification && !row.recurrence) throw new Error('Complete the missing recurrence schedule before reviewing this item.')
   const common = { action_key: row.id.replaceAll('-', '_'), scope: 'broad', assumptions: (row.suggestion.inferred_fields || []).map((field) => ({ field, origin: 'inferred', explanation: `Review inferred ${field}.`, show_to_user: true })) }
   const proposal = { item: null, routine: null, reminder: null, event: null, source_text: row.suggestion.source_text || '', scheduled_window: null }
-  if (row.kind !== 'event' && row.kind !== 'passive_routine' && row.eventForm.start && row.eventForm.end) {
+  if (['task', 'scheduled_routine'].includes(row.kind) && row.eventForm.start && row.eventForm.end) {
     const event = eventPayload({ ...row.eventForm, title: row.title }, null)
     proposal.scheduled_window = { start: event.start, end: event.end }
   }
   if (row.kind === 'task') return { ...proposal, operation: 'create_item', item: { ...common, item: taskPayload(row), section_origin: 'default' } }
+  if (row.kind === 'note') {
+    const description = [sourceDescription(row), row.recurrence && `Source recurrence (reference only): ${JSON.stringify(row.recurrence)}`].filter(Boolean).join('\n\n') || null
+    return { ...proposal, operation: 'create_item', item: { ...common, item: { type: 'note', title: row.title.trim(), description }, section_origin: 'default' } }
+  }
   if (row.kind === 'scheduled_routine' || row.kind === 'passive_routine') {
     if (row.kind === 'scheduled_routine' && !row.recurrence) throw new Error('Set the routine schedule before reviewing.')
     return { ...proposal, operation: 'create_routine', routine: { ...common, routine: { title: row.title.trim(), description: sourceDescription(row), schedule: row.kind === 'passive_routine' ? null : row.recurrence } } }
@@ -66,7 +70,7 @@ export function creationProposal(row) {
 export function creationProposals(row) {
   const parent = creationProposal(row)
   if (!row.includeReminder) return [parent]
-  if (row.kind !== 'task') throw new Error('Attached task reminders need a task. Use the optional notification suggestion for a routine or event.')
+  if (!['task', 'note'].includes(row.kind)) throw new Error('Attached reminders need a task or note. Routine and event notification delivery is not available in PostgreSQL yet.')
   if (!validDate(row.reminderDate)) throw new Error('Choose an exact reminder date, or exclude the reminder.')
   const remindAt = row.reminderTime ? timedEndpoint(`${row.reminderDate}T${row.reminderTime}`, row.reminderOccurrence).date_time : null
   return [parent, { operation: 'create_reminder', source_text: row.suggestion.source_text || '', reminder: {

@@ -47,12 +47,16 @@ def version(conn,user,kind,ident,schedule,stamp):
 
 
 def create(conn,user,data):
-    if data.notification and data.notification.enabled: raise HTTPException(503,'Notification rules are not migrated. No routine was created.')
     stamp = recurrence.now()
     row = conn.execute('INSERT INTO app.routines(owner_id,title,description,schedule,revision,created_at,updated_at,show_in_overview) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id',
         (user.id,data.title,data.description,Jsonb(data.schedule.model_dump(mode='json')) if data.schedule else None,uuid4().hex,stamp,stamp,data.show_in_overview)).fetchone()
     version(conn,user,'routine',row['id'],data.schedule,stamp)
-    return describe(conn,user,'routine',row['id'])
+    saved=describe(conn,user,'routine',row['id'])
+    if data.notification and data.notification.enabled:
+        from backend.postgres.notifications import create as create_rule
+        from backend.notification_schemas import RuleCreate
+        create_rule(conn,user,RuleCreate(**data.notification.model_dump(),source_kind='routine',source_id=str(row['id']),expected_revision=saved['revision'],request_id=uuid4()))
+    return saved
 
 
 def touch(conn,user,kind,ident):

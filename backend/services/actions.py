@@ -33,6 +33,8 @@ def source_capture_id(turn):
 
 
 def current_turn(connection, turn):
+    from backend.repositories.conversations import require_conversation
+    require_conversation(connection, turn["conversation_id"], allow_processing=True)
     row = connection.execute("SELECT * FROM chat_turns WHERE id=? AND attempt=? AND status='processing' AND lease_expires_at>=?",
                              (turn['id'], turn['attempt'], now())).fetchone()
     if row is None:

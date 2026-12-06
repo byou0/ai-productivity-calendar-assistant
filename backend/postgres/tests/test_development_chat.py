@@ -18,10 +18,11 @@ from backend.postgres.database import make_pool,check_runtime
 from backend.postgres.tests.test_auth import token
 from backend.postgres.tests.chat_checks import ChatChecks
 from backend.postgres.tests.scheduling_checks import SchedulingChecks
+from backend.postgres.tests.calendar_checks import CalendarChecks
 
 
 @unittest.skipUnless(os.getenv('RUN_DEVELOPMENT_CHAT_TESTS')=='1','Opt-in development database check; no production access.')
-class DevelopmentChatTests(SchedulingChecks,ChatChecks,unittest.TestCase):
+class DevelopmentChatTests(CalendarChecks,SchedulingChecks,ChatChecks,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pool = make_pool()

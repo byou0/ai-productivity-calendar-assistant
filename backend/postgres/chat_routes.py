@@ -32,6 +32,10 @@ def router(verifier, database):
     def delete(cid: UUID,chat=Depends(service)):
         checked(chat.store.delete,cid)
         return Response(status_code=204)
+    @routes.post('/conversations/{cid}/retire',status_code=204)
+    def retire(cid: UUID,chat=Depends(service)):
+        checked(chat.store.retire,cid)
+        return Response(status_code=204)
     @routes.post('/conversations/{cid}/promote',response_model=ConversationSummary)
     def promote(cid: UUID,chat=Depends(service)):
         return checked(chat.store.promote,cid)

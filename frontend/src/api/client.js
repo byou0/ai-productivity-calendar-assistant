@@ -1,42 +1,18 @@
+import { createRequest } from './transport.js'
+import { auth, accessToken } from '../auth/runtime.js'
 import { createCalendarApi } from './calendar.js'
 
 export const baseUrl = (import.meta.env?.VITE_API_URL || '/api').replace(/\/$/, '')
 const itemTimezone = () => `timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`
 
-async function request(path, { signal, method = 'GET', body, headers = {}, credentials } = {}) {
-  let response
-  try {
-    response = await fetch(`${baseUrl}${path}`, {
-      signal, method, credentials,
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch (error) {
-    if (error.name === 'AbortError') throw error
-    const unavailable = new Error('Your workspace is unavailable. Check the connection and try again.')
-    unavailable.retryable = true
-    throw unavailable
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => null)
-    const detail = data?.detail
-    const error = new Error(Array.isArray(detail)
-      ? detail.map((entry) => entry.msg).join('. ')
-      : typeof detail === 'string' ? detail : detail?.message || `The request could not be completed (${response.status}).`)
-    error.status = response.status
-    error.code = detail?.code
-    error.retryable = detail?.retryable ?? response.status >= 500
-    error.retryAfter = response.headers.get('Retry-After')
-    throw error
-  }
-  return response.status === 204 ? null : response.json()
-}
+const request = createRequest(baseUrl, { token: accessToken, unauthorized: (sent) => auth.rejectToken(sent) })
 
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
   notifications: (offset = 0, signal) => request(`/notifications?offset=${offset}&limit=30`, { signal }),
   notificationRead: (id, read) => request(`/notifications/${id}/read`, { method: 'PATCH', body: { read } }),
+  dismissNotification: (id) => request(`/notifications/${id}`, { method: 'DELETE' }),
   notificationTarget: (id) => request(`/notifications/${id}/target`),
   notificationRules: (offset = 0, signal) => request(`/notifications/rules?offset=${offset}`, { signal }),
   sourceNotificationRules: (kind, id, calendarId, signal) => request(`/notifications/rules?source_kind=${encodeURIComponent(kind)}&source_id=${encodeURIComponent(id)}${calendarId ? `&calendar_id=${encodeURIComponent(calendarId)}` : ''}`, { signal }),
@@ -64,6 +40,7 @@ export const api = {
   importTask: (body, timezone) => request(`/screenshot-import/tasks?timezone=${encodeURIComponent(timezone)}`, { method: 'POST', body }),
   conversations: (signal) => request('/chat/conversations', { signal }),
   createConversation: (id, isTemporary = false) => request('/chat/conversations', { method: 'POST', body: { client_conversation_id: id, is_temporary: isTemporary } }),
+  retireConversation: (id) => request(`/chat/conversations/${id}/retire`, { method: 'POST' }),
   promoteConversation: (id) => request(`/chat/conversations/${id}/promote`, { method: 'POST' }),
   editMessage: (id, messageId, body) => request(`/chat/conversations/${id}/messages/${messageId}/edit`, { method: 'POST', body, headers: { 'X-Dehaze-Calendar': '1' } }),
   undoAction: (id, actionId, requestId) => request(`/chat/conversations/${id}/actions/${actionId}/undo`, { method: 'POST', body: { request_id: requestId }, headers: { 'X-Dehaze-Calendar': '1' } }),
