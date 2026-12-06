@@ -5,7 +5,10 @@
       "root": "backend",
       "framework": "fastapi",
       "entrypoint": "vercel_app:app",
-      "installCommand": "pip install -r requirements.production.txt"
+      "installCommand": "pip install -r requirements.production.txt",
+      "functions": {
+        "vercel_app.py": { "maxDuration": 300 }
+      }
     },
     "frontend": {
       "root": "frontend",

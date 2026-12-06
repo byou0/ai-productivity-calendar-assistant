@@ -12,5 +12,6 @@ class PublicApiPrefix:
                 scope = dict(scope)
                 # Keep the original request path for redirects. Starlette removes
                 # root_path during route matching, and retains it in url_for.
-                scope['root_path'] = scope.get('root_path', '') + '/api'
+                root = scope.get('root_path', '').rstrip('/')
+                scope['root_path'] = root if root.endswith('/api') else root + '/api'
         await self.app(scope, receive, send)

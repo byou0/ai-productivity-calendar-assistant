@@ -79,7 +79,10 @@ def make_flow(config, verifier):
     config.cipher()
     try:
         # A web OAuth client is required; desktop prototype clients are not reused implicitly.
-        client = json.loads(config.client_file.read_text(encoding='utf-8'))
+        # Hosts without secret-file mounts may provide the same web-client JSON
+        # as a server-only secret. Never write it into the image or logs.
+        supplied = os.getenv('GOOGLE_OAUTH_CLIENT_JSON', '').strip()
+        client = json.loads(supplied if supplied else config.client_file.read_text(encoding='utf-8'))
         web = client['web']
         if (web['auth_uri'] != 'https://accounts.google.com/o/oauth2/auth'
                 or web['token_uri'] != 'https://oauth2.googleapis.com/token'

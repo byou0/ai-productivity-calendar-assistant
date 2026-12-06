@@ -1,6 +1,12 @@
 # Deployment runbook
 
-## Vercel multi-service alternative (pending topology confirmation)
+**Current choice: Vercel frontend, Railway FastAPI plus a combined persistent
+notification/cleanup worker, existing Supabase.** Follow [RAILWAY.md](RAILWAY.md)
+for the exact commands, per-service secrets, supported Railway IaC and smoke
+checks. Select `frontend` as the Vercel project root. The experimental multi-service
+configuration below is retained as an alternative and is not the active plan.
+
+## Experimental Vercel multi-service alternative
 
 The repository-root `vercel.json` prepares a single Vercel project with public
 `backend` (FastAPI under `/api`) and `frontend` (Vite for other paths). Select the
@@ -27,7 +33,7 @@ local databases, credentials and private test artifacts from upload.
 Set `APP_ENV=production`, restricted `DATABASE_URL`, `SUPABASE_URL`, existing JWT
 verification settings, and backend integration secrets per the inventory below.
 Set the public Supabase frontend variables as before. Set `CHAT_CLEANUP_ENABLED=0`
-for the API (the Vercel entrypoint defaults to this); do not put maintenance or
+for the API (the Vercel entrypoint enforces this); do not put maintenance or
 migration credentials in the API runtime. Continuous notification processing and
 global chat cleanup need a separately operated worker/maintenance process; they
 are not additional routed HTTP services in this configuration. Request-time
@@ -53,7 +59,55 @@ References: [Services](https://vercel.com/docs/services),
 [routing](https://vercel.com/docs/services/routing),
 [bindings](https://vercel.com/docs/services/service-bindings).
 
-The prepared topology is Vercel for React/Vite, one Railway/Render FastAPI web
+### Validation and remaining hosted checks
+
+The current published Vercel JSON schema accepts this configuration, including
+the backend-scoped `functions.vercel_app.py.maxDuration=300`. Services are
+documented as beta on all plans; this is platform/schema support, not proof of
+availability or a successful build in a particular account. There is currently
+no linked `.vercel/project.json` or installed Vercel CLI in this workspace.
+Use a current Services-capable CLI for `vercel dev --local`, and verify the
+hosted project has Fluid compute enabled before deployment. No project settings
+have been inspected or modified through an authenticated Vercel control plane.
+
+The 300-second function limit is within the documented Fluid compute Hobby
+maximum. Chat's model loop budgets 120 seconds, with each model call limited to
+45 seconds and no SDK retries; persistence and external tool calls add time.
+The platform can terminate the request without running the application's normal
+failure handler. Treat a gateway timeout as an uncertain result: reload persisted
+action outcomes and use existing idempotent retry controls. Do not replay a fresh
+creation blindly. Hosted maximum-size and longest-turn smoke tests remain needed.
+
+Google OAuth is prefix-aware end to end: the configured callback, encrypted start
+ticket URL, browser POST, secure callback-cookie path and cookie deletion all use
+`/api/calendar/oauth/...`. Existing unprefixed local/separate-host flows remain
+supported. Register the **exact** production callback in Google Cloud and in the
+server-side web-client configuration's `redirect_uris`. No Google settings were
+changed or real authorization exchange performed during offline tests. The
+server-side client configuration needs secure provisioning through
+`GOOGLE_OAUTH_CLIENT_JSON` or a secret file; `.vercelignore` intentionally excludes
+local credential files.
+
+The selected Railway worker command is `python -m backend.background_worker`,
+which runs notification scans and global cleanup with separate role-specific
+pools. The original notification-only command remains available for deployments
+that deliberately separate workers, but must not run beside the combined worker.
+Do not enable maintenance loops on Vercel or
+attach maintenance credentials to request-serving functions. Without that runner,
+24-hour expiration is still enforced on requests, but physical cleanup does not
+run. No additional worker infrastructure is provisioned by `vercel.json`.
+
+OCR currently accepts files up to 5 MiB, while Vercel Functions' default request
+limit is 4.5 MB including multipart overhead. Such larger uploads will receive
+413 before FastAPI can validate them. Until the upload limit is aligned or an
+appropriate platform large-body option is explicitly selected, use smaller
+images and do not promise the full existing upload allowance on Vercel.
+
+Limits: [function duration and payload limits](https://vercel.com/docs/functions/limitations).
+
+## Separate-host alternative
+
+The alternative topology is Vercel for React/Vite, one Railway/Render FastAPI web
 service, one notification worker, and Supabase PostgreSQL/Auth. Nothing in these
 files provisions or deploys hosted services automatically. The root README remains
 the class project specification.
@@ -63,8 +117,8 @@ the class project specification.
 | Service | Repository root/build | Start/output | Health |
 | --- | --- | --- | --- |
 | Vercel frontend | Set project root to `frontend`; `vercel.json` uses `npm ci` and `npm run build` | `dist` | Open frontend and verify authenticated loading |
-| Railway/Render API | Repository-root Dockerfile, Python 3.12, non-root UID 10001 | Image CMD: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` | `/health/ready`; `/health/live` for process liveness |
-| Notification worker | Same Dockerfile/image; separate worker service | Override start command with `python -m backend.notification_worker` | Process supervisor, sanitized ready log and notification processing; no HTTP port |
+| Railway/Render API | Repository-root Dockerfile, Python 3.12, non-root UID 10001 | Image CMD: `uvicorn backend.railway_app:app --host 0.0.0.0 --port $PORT` | `/health/ready`; `/health/live` for process liveness |
+| Combined worker | Same Dockerfile/image; separate worker service | Override start command with `python -m backend.background_worker` | Process supervisor, sanitized ready log and processing; no HTTP port |
 
 Use a Node version supported by the installed Vite version (22.12+ or a compatible
 newer LTS). Vite's development `/api` proxy is not a production proxy. The UI uses
@@ -148,12 +202,13 @@ environments intentionally; previews must not silently use production accounts.
 | `OPENAI_MODEL` | Chosen supported model | Omit | Preserve current tested model setting |
 | `OPENAI_VISION_MODEL` | Optional image-capable override | Omit | OCR requires image inputs and structured outputs |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | Required stable secret for Calendar | Same key for event reminders | Changing this breaks existing encrypted credentials |
-| `GOOGLE_OAUTH_CLIENT_FILE` | Secret-file path for account connection | Same configuration if needed | File must be readable by container UID 10001 |
+| `GOOGLE_OAUTH_CLIENT_JSON` | Server-only web-client JSON secret | Same configuration for Calendar reminders | Preferred on Railway; takes precedence over client file |
+| `GOOGLE_OAUTH_CLIENT_FILE` | Alternative secret-file path | Same configuration if needed | File must be readable by container UID 10001 |
 | `GOOGLE_OAUTH_REDIRECT_URI` | Exact HTTPS backend callback | Same Calendar configuration | Must end in `/calendar/oauth/callback` |
 | `GOOGLE_OAUTH_FRONTEND_RETURN_URL` | Optional exact frontend `/#calendar` | Same config if set | Its origin must be in CORS allowlist |
 | `NOTIFICATION_MAINTENANCE_DATABASE_URL` | **Omit** | Required secret | Execution-only notification dispatch identity |
-| `CHAT_MAINTENANCE_DATABASE_URL` | Optional separate cleanup secret | **Omit** | Request expiration remains enforced when omitted |
-| `CHAT_CLEANUP_ENABLED` | `1` normally | `0` or omit | Notification worker does not start chat cleanup |
+| `CHAT_MAINTENANCE_DATABASE_URL` | **Omit** | Required for combined worker | Execution-only cleanup identity |
+| `CHAT_CLEANUP_ENABLED` | `0`, enforced by Railway entrypoint | Not used by combined worker | Worker explicitly registers both jobs |
 | `NOTIFICATIONS_SCHEDULER_ENABLED` | `0` recommended | Not a PostgreSQL worker switch | PostgreSQL API never embeds the notification scheduler |
 | `UPCOMING_WINDOW_DAYS` | `7` default | Preserve app setting | Dynamic organization policy |
 | `ORGANIZATION_TIMEZONE` | Valid IANA timezone | Preserve app setting | User-supplied validated timezone still takes precedence |

@@ -7,4 +7,4 @@ COPY backend /app/backend
 RUN useradd --create-home --uid 10001 dehaze
 USER dehaze
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "exec uvicorn backend.railway_app:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-graceful-shutdown 30"]

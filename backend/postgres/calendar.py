@@ -26,7 +26,7 @@ def settings(user):
     load_dotenv(auth.ROOT/'.env',override=False)
     callback=os.getenv('GOOGLE_OAUTH_REDIRECT_URI','http://localhost:8000/calendar/oauth/callback')
     parsed=urlparse(callback)
-    if not origin(callback) or parsed.path!='/calendar/oauth/callback':
+    if not origin(callback) or parsed.path not in ('/calendar/oauth/callback','/api/calendar/oauth/callback'):
         raise CalendarFailure(503,'calendar_not_configured','Configure an exact HTTPS Calendar callback, or HTTP loopback for development.')
     allowed={value.strip().rstrip('/') for value in os.getenv('CORS_ALLOWED_ORIGINS','http://localhost:5173').split(',') if value.strip()}
     if '*' in allowed or any(origin(value)!=value for value in allowed): raise CalendarFailure(503,'calendar_not_configured','Configure explicit frontend origins; wildcards and paths are not permitted.')
@@ -58,7 +58,14 @@ def start(pool,user,frontend_origin):
         config=auth.settings()
         ticket=seal(config,{'kind':'start','owner':str(user.id),'frontend_origin':frontend_origin,'url':url})
         base=origin(config.redirect_uri)
-        return base+'/calendar/oauth/start?'+urlencode({'ticket':ticket}),browser
+        return base+oauth_path(config,'start')+'?'+urlencode({'ticket':ticket}),browser
+
+
+def oauth_path(config,operation):
+    """Public browser paths follow the explicitly validated callback prefix."""
+    if operation not in ('start','callback'):
+        raise ValueError('Unsupported OAuth operation.')
+    return urlparse(config.redirect_uri).path.removesuffix('/callback')+'/'+operation
 
 
 def ticket_settings():

@@ -1,0 +1,11 @@
+{
+  "name": "dehaze-railway-config",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --experimental-strip-types check.mjs"
+  },
+  "dependencies": {
+    "railway": "3.20.3"
+  }
+}

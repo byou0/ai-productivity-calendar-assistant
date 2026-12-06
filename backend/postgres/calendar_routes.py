@@ -16,7 +16,6 @@ from backend.calendar_schemas import (AuthorizationStart,CalendarClientConfig,Co
 from backend.api.calendar import RequestKey,Version,CalendarID
 
 COOKIE='dehaze_calendar_oauth'
-COOKIE_PATH='/calendar/oauth/callback'
 
 class AuthorizationStartRead(AuthorizationStart):
     browser_challenge:str
@@ -66,13 +65,13 @@ window.addEventListener('message',async e=>{
  if(sent||e.source!==window.opener||e.origin!==expected||e.data?.type!=='dehaze-calendar-browser'||typeof e.data.challenge!=='string')return;
  sent=true;
  try{
- const r=await fetch('/calendar/oauth/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:TICKET,browser_challenge:e.data.challenge})});
+ const r=await fetch(START_PATH,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket:TICKET,browser_challenge:e.data.challenge})});
  const body=await r.json();if(!r.ok)throw Error();location.replace(body.authorization_url);
  }catch{document.getElementById('status').textContent='Authorization could not start. Close this window and connect again.';}
 });
 if(window.opener)window.opener.postMessage({type:'dehaze-calendar-ready'},expected);
 else document.getElementById('status').textContent='Open Calendar authorization from the application.';
-""".replace('FRONTEND',json.dumps(payload['frontend_origin'])).replace('TICKET',json.dumps(ticket))
+""".replace('START_PATH',json.dumps(binding.oauth_path(config,'start'))).replace('FRONTEND',json.dumps(payload['frontend_origin'])).replace('TICKET',json.dumps(ticket))
         response=HTMLResponse('<!doctype html><title>Connect Google Calendar</title><p id="status">Starting Calendar authorization...</p><script nonce="'+nonce+'">'+script+'</script>')
         response.headers['Content-Security-Policy']="default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
         secure_headers(response);return response
@@ -90,7 +89,7 @@ else document.getElementById('status').textContent='Open Calendar authorization 
         row=CalendarRepository(pool,user).consume_oauth(auth.digest(state),auth.digest(body.browser_challenge),consume=False)
         if not row:raise CalendarFailure(400,'invalid_oauth_state','The authorization browser challenge is invalid or expired.')
         cookie=binding.seal(config,{'kind':'callback','owner':payload['owner'],'browser':body.browser_challenge})
-        response.set_cookie(COOKIE,cookie,max_age=600,httponly=True,secure=urlparse(config.redirect_uri).scheme=='https',samesite='lax',path=COOKIE_PATH)
+        response.set_cookie(COOKIE,cookie,max_age=600,httponly=True,secure=urlparse(config.redirect_uri).scheme=='https',samesite='lax',path=binding.oauth_path(config,'callback'))
         secure_headers(response);return {'authorization_url':payload['url']}
     @routes.get('/oauth/callback')
     def callback(request:Request,state:str=Query(min_length=1,max_length=512),code:str|None=Query(default=None,max_length=4096),error:str|None=Query(default=None,max_length=256),dehaze_calendar_oauth:Annotated[str|None,Cookie()]=None,pool=Depends(database)):
@@ -106,7 +105,8 @@ else document.getElementById('status').textContent='Open Calendar authorization 
         else:
             from fastapi.responses import JSONResponse
             response=JSONResponse(result)
-        response.delete_cookie(COOKIE,path=COOKIE_PATH,secure=urlparse(binding.settings(user).redirect_uri).scheme=='https',samesite='lax')
+        config=binding.settings(user)
+        response.delete_cookie(COOKIE,path=binding.oauth_path(config,'callback'),secure=urlparse(config.redirect_uri).scheme=='https',samesite='lax')
         secure_headers(response);return response
     @routes.delete('/accounts/{account_id}/connection',response_model=DisconnectResult)
     def disconnect(account_id:Account):return auth.disconnect(account_id)

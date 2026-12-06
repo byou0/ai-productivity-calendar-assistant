@@ -2,6 +2,7 @@
 .cache
 .agents
 .codex
+.railway
 **/.venv
 **/node_modules
 **/__pycache__

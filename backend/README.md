@@ -376,3 +376,9 @@ checked before app alerts are enabled for an event.
 See [NOTIFICATIONS.md](NOTIFICATIONS.md) for endpoints, timing/Undo behavior,
 `NOTIFICATIONS_SCHEDULER_ENABLED`, optional `SQLITE_DATABASE_PATH`, and the
 single-profile deployment boundary. Web Push and email are not implemented.
+
+## Railway deployment
+
+See [RAILWAY.md](RAILWAY.md) for the selected Vercel frontend + Railway API and
+combined notification/cleanup worker deployment, exact commands and secret
+checklists. Deployment preparation does not provision hosted services.
