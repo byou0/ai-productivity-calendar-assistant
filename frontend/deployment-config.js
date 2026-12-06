@@ -10,7 +10,8 @@ function requireRemoteHttps(value, name) {
 }
 
 export function validateVercelEnvironment(env) {
-  requireRemoteHttps(env.VITE_API_URL, 'VITE_API_URL')
+  // Services share public ingress. This is not an internal binding URL.
+  if (env.VITE_API_URL !== '/api') requireRemoteHttps(env.VITE_API_URL, 'VITE_API_URL')
   const auth = readAuthConfig(env)
   if (auth.mode !== 'supabase' || auth.error) {
     throw new Error('Vercel requires Supabase authentication with a public publishable or anon key.')

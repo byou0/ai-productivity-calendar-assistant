@@ -1,5 +1,58 @@
 # Deployment runbook
 
+## Vercel multi-service alternative (pending topology confirmation)
+
+The repository-root `vercel.json` prepares a single Vercel project with public
+`backend` (FastAPI under `/api`) and `frontend` (Vite for other paths). Select the
+**repository root**, not `frontend`, in this mode. This supersedes the
+frontend-only instructions below when using services. The nested
+`frontend/vercel.json` remains for the separate frontend-only deployment option;
+root services configuration explicitly declares each service's build settings.
+
+The frontend service build sets `VITE_API_URL=/api`. Browser requests go to
+public ingress on the same origin. There are **no runtime service bindings**:
+this frontend is static React, and the API has no calls into another declared
+service. Binding URLs are server-runtime values and must not be baked into a
+Vite bundle. A private API would require an actual server-side frontend/proxy;
+that architectural change is not included here. Do not manually configure a
+binding URL or expose backend secrets using `VITE_` variables.
+
+Vercel preserves the request prefix. `backend/vercel_app.py` exports the existing
+PostgreSQL application with `/api` ASGI root-path handling, preserves redirects
+and generated URLs, and keeps existing `backend.*` imports working from the
+backend service root. It does not initialize SQLite. Python is pinned to 3.12,
+with the tested Linux requirements installed explicitly. `.vercelignore` excludes
+local databases, credentials and private test artifacts from upload.
+
+Set `APP_ENV=production`, restricted `DATABASE_URL`, `SUPABASE_URL`, existing JWT
+verification settings, and backend integration secrets per the inventory below.
+Set the public Supabase frontend variables as before. Set `CHAT_CLEANUP_ENABLED=0`
+for the API (the Vercel entrypoint defaults to this); do not put maintenance or
+migration credentials in the API runtime. Continuous notification processing and
+global chat cleanup need a separately operated worker/maintenance process; they
+are not additional routed HTTP services in this configuration. Request-time
+expiration still works. Do not assume an in-process scheduler survives function
+suspension. No worker or new infrastructure is provisioned here.
+
+For `https://YOUR_DOMAIN`, Supabase Auth redirects to that origin and Calendar
+OAuth must use `https://YOUR_DOMAIN/api/calendar/oauth/callback`. Keep the existing
+encryption key to read stored Google credentials. Update the allowed frontend
+origin/return URL consistently; keep credentials and callback settings out of the
+frontend bundle. Provisioning Google client configuration on a function filesystem
+still needs an operator-managed secret mechanism; do not upload local secrets.
+
+Local combined testing uses `vercel dev --local` from the repository root with
+a current Services-capable CLI. The CLI is not installed by this preparation.
+Before hosted acceptance, verify the service bundle includes all `backend.*`
+modules, lifespan startup, `/api/health/ready`, authenticated CRUD, Google callback,
+and the provider's function duration/connection limits for full Chat/OCR turns.
+Keep PostgreSQL pool sizes small per function instance. No hosted build or actual
+Services routing is claimed verified by local ASGI tests.
+
+References: [Services](https://vercel.com/docs/services),
+[routing](https://vercel.com/docs/services/routing),
+[bindings](https://vercel.com/docs/services/service-bindings).
+
 The prepared topology is Vercel for React/Vite, one Railway/Render FastAPI web
 service, one notification worker, and Supabase PostgreSQL/Auth. Nothing in these
 files provisions or deploys hosted services automatically. The root README remains
