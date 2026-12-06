@@ -8,7 +8,8 @@ from backend.services.notification_scheduler import tick
 
 
 def main():
-    from backend.postgres.database import enabled
+    from backend.postgres.database import enabled,require_production_database
+    require_production_database()
     if enabled():
         from backend.postgres.notification_worker import main as postgres_main
         return postgres_main()

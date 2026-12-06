@@ -24,10 +24,17 @@ def main():
     from apscheduler.schedulers.blocking import BlockingScheduler
     from datetime import datetime,timezone
     import signal
+    if not log.handlers:
+        handler=logging.StreamHandler()
+        handler.setFormatter(logging.Formatter('%(levelname)s %(message)s'))
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate=False
     pool=database.make_pool();dispatcher=maintenance.make_pool('NOTIFICATION_MAINTENANCE_DATABASE_URL')
     try:
         pool.open(wait=True);database.check_runtime(pool)
         dispatcher.open(wait=True);maintenance.check_identity(dispatcher,('app.claim_notification_work(uuid)',))
+        log.info('Notification worker ready: restricted runtime and execution-only dispatch verified; interval=15 seconds.')
         scheduler=BlockingScheduler(timezone='UTC')
         def wake():
             try: tick(pool,dispatcher)

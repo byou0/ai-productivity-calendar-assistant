@@ -4,6 +4,11 @@ FastAPI serves the dashboard and Chat APIs. SQLite stores application records,
 conversation history, action results, and pending interactions. Manual edits and
 agent actions share the record services and repository validation.
 
+`DATABASE_URL` selects the authenticated PostgreSQL backend. Production API,
+worker, secret and redirect configuration is documented in
+[DEPLOYMENT.md](DEPLOYMENT.md); notification operations are in
+[NOTIFICATIONS.md](NOTIFICATIONS.md).
+
 ## Run
 
 From the repository root, after the [initial setup](../README.md#run-locally):

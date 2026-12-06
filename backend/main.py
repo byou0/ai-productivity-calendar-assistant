@@ -80,6 +80,8 @@ async def root():
 # PostgreSQL is an explicit, fail-closed milestone mode. Legacy repositories and
 # the local scheduler are not mounted until their ownership migration is complete.
 import os
+from backend.postgres.database import require_production_database
+require_production_database()
 if os.getenv('DATABASE_URL', '').strip():
     from backend.postgres.app import create_app
     app = create_app()

@@ -68,6 +68,10 @@ use a trusted browser profile and protect the application against XSS.
 
 ### Local startup
 
+For Vercel and the separate FastAPI/worker services, see the repository's
+[deployment runbook](../backend/DEPLOYMENT.md). Set public build-time API/Auth
+variables explicitly; the Vite development proxy does not run on Vercel.
+
 From repository root, with an already migrated development database. Copy the
 example only on first setup; edit an existing `.env.local` rather than overwriting it:
 

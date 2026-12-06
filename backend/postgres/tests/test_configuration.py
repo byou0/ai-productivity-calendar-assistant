@@ -1,11 +1,16 @@
 import os
 import unittest
 from unittest.mock import MagicMock, patch
-from backend.postgres.database import connection_url, check_runtime
+from backend.postgres.database import connection_url, check_runtime,require_production_database
 from backend import database
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_production_without_database_cannot_select_sqlite(self):
+        for mode in ('production','staging'):
+            with patch.dict(os.environ,{'APP_ENV':mode,'DATABASE_URL':''}):
+                with self.assertRaises(RuntimeError): require_production_database()
+        with patch.dict(os.environ,{'APP_ENV':'development','DATABASE_URL':''}): require_production_database()
     def test_remote_connections_require_explicit_tls_and_do_not_expose_credentials(self):
         with patch.dict(os.environ, {'DATABASE_URL':'postgresql://user:synthetic-private-password@remote.invalid/db'}):
             with self.assertRaises(RuntimeError) as error:

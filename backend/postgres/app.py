@@ -52,6 +52,11 @@ def create_app(pool=None, verifier=current_user):
     from backend.services.calendar_logging import install
     install()
     app = FastAPI(lifespan=lifespan)
+    @app.middleware('http')
+    async def private_response(request,call_next):
+        response=await call_next(request)
+        response.headers.setdefault('Cache-Control','no-store')
+        return response
     from psycopg import Error as PostgresError
     from psycopg_pool import PoolTimeout
     @app.exception_handler(PostgresError)

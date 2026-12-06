@@ -17,6 +17,12 @@ def enabled():
     return bool(os.getenv('DATABASE_URL', '').strip())
 
 
+def require_production_database():
+    """A missing deployment secret must never expose the local SQLite app."""
+    if os.getenv('APP_ENV','development').lower() in ('production','staging') and not enabled():
+        raise RuntimeError('DATABASE_URL is required outside local development. SQLite fallback is disabled.')
+
+
 def connection_url(variable='DATABASE_URL'):
     value = os.getenv(variable, '').strip()
     if not value.startswith(('postgresql://', 'postgres://')):
