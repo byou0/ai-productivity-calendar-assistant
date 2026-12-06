@@ -49,6 +49,10 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     if getattr(execute_tool, 'write_enabled', False):
         definitions += calendar_tools.definitions()
         definitions += proposals.definitions()
+    allowed = getattr(execute_tool, 'allowed_tools', None)
+    if allowed is not None:
+        definitions = [definition for definition in definitions if definition['name'] in allowed]
+        policy_message['content'] += '\nThe following backend capability list overrides earlier general integration descriptions. Backend capabilities for this request: ' + getattr(execute_tool, 'capabilities', '')
     cache_key = 'dehaze-' + sha256((model + INSTRUCTIONS + context.dumps(definitions)).encode()).hexdigest()[:24]
     deadline = monotonic() + 120
     calls_seen, result_chars = set(), 0

@@ -256,3 +256,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local workspace import manifests contain private provenance identifiers.
+/backend/import-manifests/

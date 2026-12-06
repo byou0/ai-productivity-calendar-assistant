@@ -1,0 +1,20 @@
+.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f6f7f3; }
+.auth-panel { width: min(100%, 420px); padding: 30px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.auth-panel h1 { margin-block: 8px 12px; font-size: 25px; }
+.auth-panel form { margin-top: 24px; }
+.auth-panel fieldset { display: grid; gap: 18px; }
+.auth-panel label { display: grid; gap: 7px; font-size: 14px; font-weight: 600; }
+.auth-panel input { width: 100%; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.auth-feedback { font-size: 14px; line-height: 1.6; color: var(--secondary-ink); margin-top: 12px; }
+.auth-panel .button { min-height: 44px; }
+.account-email { overflow-wrap: anywhere; }
+.feature-unavailable { color: var(--muted); font-size: 12px; }
+@media (max-width: 480px) { .auth-screen { padding: 16px; } .auth-panel { padding: 22px; } .topbar-right .feature-unavailable { max-width: 105px; } }
+
+.has-account .topbar-right { min-width: 0; gap: 12px; }
+.has-account .topbar-right > .button { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .has-account .topbar-right { gap: 8px; }
+  .has-account .topbar-right .feature-unavailable { display: none; }
+  .has-account .search-box input { min-width: 0; width: min(120px, 24vw); }
+}

@@ -17,6 +17,8 @@ if not DATABASE_PATH.is_absolute():
 
 def get_connection() -> sqlite3.Connection:
     """Return a NEW configured connection; the caller must close it."""
+    if os.getenv('DATABASE_URL', '').strip():
+        raise RuntimeError('This repository is SQLite-only. Use the owner-scoped PostgreSQL implementation; fallback is disabled.')
     connection = sqlite3.connect(DATABASE_PATH)
     # Named columns are easier to turn into JSON than positional tuples.
     connection.row_factory = sqlite3.Row
@@ -128,6 +130,15 @@ def initialize_database() -> None:
         if 'is_temporary' not in conversation_columns:
             conn.execute('ALTER TABLE conversations ADD COLUMN is_temporary INTEGER NOT NULL DEFAULT 0 CHECK (is_temporary IN (0,1))')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_conversations_history ON conversations(is_temporary,updated_at)')
+        # Existing captures are protected from automatic deletion, including on upgrade.
+        for name, definition in {
+            'last_user_activity_at': 'TEXT', 'retired_at': 'TEXT',
+            'history_deleted_at': 'TEXT', 'temporary_managed': 'INTEGER NOT NULL DEFAULT 0',
+        }.items():
+            if name not in conversation_columns:
+                conn.execute(f'ALTER TABLE conversations ADD COLUMN {name} {definition}')
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_temporary_cleanup ON conversations(temporary_managed,is_temporary,history_deleted_at,last_user_activity_at)")
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_turns (
                 id TEXT PRIMARY KEY,
@@ -227,6 +238,9 @@ def initialize_database() -> None:
         initialize_routines(conn)
         from backend.repositories.notifications import initialize as initialize_notifications
         initialize_notifications(conn)
+        conn.execute("""UPDATE conversations SET last_user_activity_at=coalesce(
+            (SELECT max(created_at) FROM chat_messages WHERE conversation_id=conversations.id AND role='user'),created_at)
+            WHERE last_user_activity_at IS NULL""")
         conn.commit()
     except Exception:
         conn.rollback()

@@ -1,45 +1,61 @@
-# Screenshot import
+﻿# Screenshot import
 
-Quick Capture > Import screenshot accepts PNG, JPEG or WebP up to 5 MB and 20 megapixels. Clicking Extract details sends the image to OpenAI. Extracted tasks/events are drafts; no records are created until the user reviews and saves an individual suggestion.
+Quick Capture → Import screenshot works in SQLite and authenticated PostgreSQL modes. OpenAI returns reviewable drafts; extraction never creates workspace resources.
 
-The backend reads the existing root .env OPENAI_API_KEY. Optional OPENAI_VISION_MODEL overrides OPENAI_MODEL for extraction. The selected model must support image inputs and strict structured outputs. Do not put credentials in frontend code. No new frontend dependencies are required. Install backend/requirements.txt; Pillow validates and normalizes images before sending them.
+## Images and configuration
+
+- PNG, JPEG and WebP, at most 5 MB, 20 megapixels, one frame. Pillow rejects corrupt/unsupported/animated images before the provider call and re-encodes in memory to strip metadata.
+- No backend image files or upload directory. The browser preview stays in memory; tab session storage contains extracted drafts, not images.
+- Backend `OPENAI_API_KEY`; optional `OPENAI_VISION_MODEL` overrides `OPENAI_MODEL`. The model must support images and structured outputs. No credentials belong in React.
+- Provider timeout: 60 seconds, no automatic extraction retries, `store=False`. This feature does not log image content or extracted text.
 
 ## Contracts
 
-POST /screenshot-import/extract takes {image_base64, context}. It returns {suggestions, warnings}; missing source information stays null. At most 30 suggestions. No automatic extraction retries. Metadata is stripped by reencoding. Source images are not stored by this feature on the backend or in browser session storage.
+All PostgreSQL endpoints require the existing verified Supabase bearer token. The centralized frontend transport attaches it. Owner predicates and forced RLS apply to receipts, conversations, actions, captures and created resources. No SQLite fallback.
 
-POST /screenshot-import/tasks?timezone=America/New_York takes {request_id: UUID, item: ItemCreate}. Task creation and the request receipt share a SQLite transaction. Repeating the exact request returns its original result. Reusing a key with different details returns 409. This additive receipt table is initialized at startup. Existing task mutation/organization logic is reused.
+- `POST /screenshot-import/extract?timezone=America/New_York`: `{image_base64, context}` → `{suggestions, warnings}`, at most 30. Review tasks, notes, events and scheduled/passive routines. Inferred dates are labeled; missing details remain editable.
+- `POST /screenshot-import/batches?timezone=America/New_York`: `{conversation_id, request_id, batch: {proposals}}`. At most 20 actions including attached reminders. Validate independently; keep valid items reviewable and list rejected items with field errors. Nothing executes before confirmation.
+- `POST /screenshot-import/batches/{conversation_id}/respond`: existing `MessageCreate` with persisted interaction/control IDs, stable client message ID and optional creation choices (title edits/exclusions). Reuses Chat confirmation, journals, Calendar conflicts and Undo. Excluding a parent excludes its attached reminders.
+- `POST /screenshot-import/batches/{conversation_id}/turns/{turn_id}/retry`: `{retry_request_id}`. Recover recorded unfinished Calendar operations, without restaging or invoking extraction. Successful actions do not repeat.
+- `POST /screenshot-import/tasks?timezone=America/New_York`: legacy `{request_id, item: ItemCreate}` task-save recovery. Receipt and creation are atomic; same key/body returns the original result, changed details return 409.
 
-Events use the existing CalendarEventEditor and Google Calendar write endpoints, including calendar selection, validation and idempotency keys. All-day extraction end dates are inclusive; the editor converts to Google's exclusive end. Timed events require both start and end. Foreign source timezone times are cleared with an explicit conversion warning; the user enters local times. Recurrence is preserved as descriptive text with a manual-setup warning, not expanded into guessed occurrences.
+PostgreSQL reuses `app.screenshot_task_imports` from migration 0001 and its forced RLS from 0002. **No new migration or privileges required.** Owner-scoped receipts bind request IDs to the conversation, reviewed content fingerprint and timezone. Reviews cannot attach to unrelated conversations. SQLite retains its existing receipt/services.
 
-Drafts and pending save requests are retained in session storage in the same browser tab. Exact pending keys/bodies survive reload. Closing the tab clears this recovery data according to browser session behavior. A new extraction is blocked while a save is unresolved. Each suggestion saves separately; partial success is displayed per suggestion.
+Reviewed items share a source capture retaining extracted excerpts. Exact task/routine windows remain in descriptions and review metadata, not fake Calendar reservations. Notes remain notes. Recurrence uses existing validators and anchors. Calendar series remain unsupported; no silent substitution of a single event.
 
-This extends the project's existing local-development account model. It does not add user authentication or multi-user isolation.
+Confirmed local actions execute transactionally. Calendar writes use independent idempotency and recovery; no cross-service atomicity is claimed. Each outcome stays visible. Supported Undo uses persisted journal snapshots.
 
-## Verification performed
+## Recovery and limits
 
-- Python unittest: five test methods cover draft-only extraction, corrupt images, incomplete/empty/invalid model output, invalid task dates/types, and same-key retries/conflicts against temporary SQLite.
-- JavaScript checks: draft initialization, missing event times, invalid dates, DST gap validation and source timezone warnings.
-- Vite production build and ESLint on changed JavaScript files pass.
-- OpenAI and Google calls were not exercised live. Browser automation could not run: no functional Chromium executable; browser download returned HTTP 403.
+Drafts, pending review bodies and confirmation request IDs persist in tab session storage, namespaced by authenticated account. SQLite retains its local key. Delayed extraction cannot write after account switching. Images are not restored across refreshes.
 
-From project root:
+Reviews use temporary conversations and the normal 24-hour inactivity lifecycle. Expired/retired/import-archived conversations cannot execute stale controls, retries or Undo. Expiration preserves created workspace resources. Complete review/Undo within that window; inspect the workspace before starting a new import after an uncertain expired save.
 
-    python -m unittest discover -s tests -p test_screenshot_import.py -v
-    npm.cmd --prefix frontend run build
+Notification choices and delivery are supported after migration 0005 and dedicated worker startup (see NOTIFICATIONS.md). Explicit date-only/timed reminders attached to tasks or notes remain distinct from delivery state. No new paid infrastructure.
 
-The JavaScript test expects America/New_York. On PowerShell:
+## Verification
 
-    $env:TZ = 'America/New_York'
-    node tests/screenshot_utils.mjs
-    Remove-Item Env:TZ
+Use `TEST_POSTGRES_ADMIN_URL` only for disposable local PostgreSQL: fixtures create/drop their own generated database/roles, never Supabase. Mock OpenAI and Google.
 
-## Local acceptance checklist
+```powershell
+backend\.venv\Scripts\python.exe -m unittest backend.postgres.tests.test_screenshot_postgres -v
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/postgres/tests -t .
+# SQLite checks: DATABASE_URL must be empty in the test process.
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests
+backend\.venv\Scripts\python.exe -m unittest discover -s tests -p test_screenshot_import.py
+cd frontend
+node --test tests/*.test.js specs/*.test.js
+npm.cmd run lint
+npm.cmd run build
+```
 
-1. Restart backend and refresh frontend. Open Overview > Quick Capture > Import screenshot.
-2. Upload a synthetic screenshot saying 'Test lab due December 4, 2026'. Extract; verify no task exists yet.
-3. Edit the draft title/date, check its review box, save once. Verify the Tasks list updates.
-4. Upload a synthetic flyer with explicit event start/end and year. Review in the calendar editor, choose the calendar, save once. Verify Calendar updates.
-5. Try unreadable text, a corrupt image, and an event missing its end time. Ensure clear errors or editable missing fields and no automatic saves.
-6. Reload with unsaved drafts. Reopen import; ensure drafts remain. For an interrupted save, use Retry rather than start a separate import.
-7. Check a narrow/mobile viewport and keyboard navigation. Confirm existing Quick Capture chat/manual entry and ordinary calendar editing still work.
+## Manual acceptance
+
+1. Restart backend/frontend and sign in. Overview → Quick Capture → Import screenshot.
+2. Extract a synthetic assignment/reference-note image. Verify nothing was saved. Correct classification/dates and check each review box.
+3. Review included items; edit a title/exclude an item; confirm. Verify task/note and attached reminder. Refresh, verify no duplicates, and try supported Undo.
+4. Stage another review and cancel. Try corrupt/oversized files and missing dates. Verify clear feedback and no unintended creations.
+5. Leave drafts, switch accounts: the second account must not see them. Return to restore the original account's tab session.
+6. Live event acceptance requires an explicitly authorized test calendar. Automated tests do not mutate Google.
+
+Real sign-in, image-recognition quality and live Calendar operations remain manual acceptance checks. Mocked tests verify contracts and persistence, not recognition accuracy.

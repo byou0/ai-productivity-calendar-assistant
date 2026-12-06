@@ -75,6 +75,12 @@ def notification_target(notification_id: str):
     return call(repository.target, notification_id)
 
 
+@router.delete('/{notification_id}', status_code=204)
+def dismiss(notification_id: str):
+    call(repository.dismiss, notification_id)
+    return Response(status_code=204)
+
+
 @router.post('/browser-claims')
 def browser_claim(data: BrowserClaim):
     return repository.claim_browser(data.device_id, data.since)

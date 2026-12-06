@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { readChatState, writeChatState } from '../utils/chat'
+import { bindChatState } from '../utils/chat'
+import { workspaceScope } from '../auth/workspace'
 import { browserSupport, notificationDevice, showBrowserNotification } from '../utils/notifications'
 import ReminderChoice from './ReminderChoice'
 import Icon from './Icon'
@@ -30,13 +31,16 @@ function RuleSettings({ rule, onSaved }) {
 }
 
 export default function NotificationCenter({ onOpen }) {
+  const [boundary] = useState(workspaceScope)
+  const [storage] = useState(bindChatState)
   const [open, setOpen] = useState(false)
   const [manage, setManage] = useState(false)
   const [offset, setOffset] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [state, setState] = useState({ key: '', data: null, rules: null, error: '' })
   const [permission, setPermission] = useState(() => browserSupport() ? Notification.permission : 'unsupported')
-  const [alerts, setAlerts] = useState(() => readChatState('notifications.alerts', false))
+  const [alerts, setAlerts] = useState(() => storage.read('notifications.alerts', false))
+  const shown = useRef(new Set())
   const [actionError, setActionError] = useState('')
   const [reading, setReading] = useState(new Set())
   const panel = useRef(null)
@@ -49,9 +53,16 @@ export default function NotificationCenter({ onOpen }) {
   const loading = state.key !== key
 
   async function visit(record) {
+    if (!boundary.active()) return
     try { const resolved = await api.notificationTarget(record.id); await onOpen(resolved.target); await api.notificationRead(record.id, true); setOpen(false); setRefresh((value) => value + 1) }
     catch (failure) { setActionError(failure.message); setOpen(true) }
   }
+
+  useEffect(() => {
+    const close = () => { for (const alert of shown.current) alert.close(); shown.current.clear() }
+    boundary.signal.addEventListener('abort', close)
+    return () => { boundary.signal.removeEventListener('abort', close); close() }
+  }, [boundary])
 
   useEffect(() => {
     const tick = () => { if (!document.hidden || alerts) setRefresh((value) => value + 1) }
@@ -70,11 +81,17 @@ export default function NotificationCenter({ onOpen }) {
         rules: mismatch ? null : results[1].status === 'fulfilled' ? results[1].value : previous.rules, error: failure?.message || '' }))
       if (browserSupport()) setPermission(Notification.permission)
       if (!mismatch && results[0].status === 'fulfilled' && alerts && browserSupport() && Notification.permission === 'granted') {
-        device.current ||= notificationDevice()
+        device.current ||= notificationDevice(storage)
         const claims = await api.claimBrowserNotifications({ device_id: device.current, since: start.current }, controller.signal)
         if (controller.signal.aborted) return
         for (const record of claims.records) {
-          try { showBrowserNotification(record, visit) }
+          try {
+            if (boundary.active()) {
+              const alert = showBrowserNotification(record, visit)
+              shown.current.add(alert)
+              alert.onclose = () => shown.current.delete(alert)
+            }
+          }
           catch { setActionError('Browser alerts are unavailable here. Your reminders remain in Notifications.') }
         }
       }
@@ -97,13 +114,14 @@ export default function NotificationCenter({ onOpen }) {
   }, [open])
 
   async function browserAlerts() {
-    if (alerts) { setAlerts(false); writeChatState('notifications.alerts', false); return }
+    if (alerts) { setAlerts(false); storage.write('notifications.alerts', false); return }
     if (!browserSupport() || Notification.permission === 'denied' || permissionLock.current) return
     permissionLock.current = true
     try {
       const result = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+      if (!boundary.active()) return
       setPermission(result)
-      if (result === 'granted') { setAlerts(true); writeChatState('notifications.alerts', true) }
+      if (result === 'granted') { setAlerts(true); storage.write('notifications.alerts', true) }
     } catch { setActionError('Browser permission could not be requested. In-app notifications still work.') }
     finally { permissionLock.current = false }
   }
@@ -113,6 +131,14 @@ export default function NotificationCenter({ onOpen }) {
     readLock.current.add(record.id)
     setReading((current) => new Set(current).add(record.id))
     try { await api.notificationRead(record.id, !record.read_at); setRefresh((value) => value + 1) }
+    catch (failure) { setActionError(failure.message) }
+    finally { readLock.current.delete(record.id); setReading((current) => { const next = new Set(current); next.delete(record.id); return next }) }
+  }
+
+  async function dismiss(record) {
+    if (readLock.current.has(record.id)) return
+    readLock.current.add(record.id); setReading((current) => new Set(current).add(record.id))
+    try { await api.dismissNotification(record.id); setRefresh((value) => value + 1) }
     catch (failure) { setActionError(failure.message) }
     finally { readLock.current.delete(record.id); setReading((current) => { const next = new Set(current); next.delete(record.id); return next }) }
   }
@@ -132,7 +158,8 @@ export default function NotificationCenter({ onOpen }) {
       {manage ? state.rules && (state.rules.records.length ? state.rules.records.map((rule) => <RuleSettings key={rule.id} rule={rule} onSaved={() => setRefresh((value) => value + 1)} />) : <p>No reminder rules yet. You can add one when creating a dated task or confirming an eligible action.</p>)
         : state.data && (state.data.records.length ? <ul className="notification-list">{state.data.records.map((record) => <li key={record.id} className={record.read_at ? 'is-read' : 'is-unread'}>
           <button className="notification-open" onClick={() => visit(record)}><strong>{record.title}</strong><time dateTime={record.scheduled_at}>{new Date(record.scheduled_at).toLocaleString()}</time></button>
-          <button className="text-button" disabled={reading.has(record.id)} aria-busy={reading.has(record.id)} onClick={() => read(record)}>{reading.has(record.id) ? 'Saving…' : record.read_at ? 'Mark unread' : 'Mark read'}</button>
+          <div className="action-controls"><button className="text-button" disabled={reading.has(record.id)} aria-busy={reading.has(record.id)} onClick={() => read(record)}>{reading.has(record.id) ? 'Saving…' : record.read_at ? 'Mark unread' : 'Mark read'}</button>
+          <button className="text-button" disabled={reading.has(record.id)} aria-label={`Dismiss ${record.title}`} onClick={() => dismiss(record)}>Dismiss</button></div>
         </li>)}</ul> : <p>No notifications yet. Saved reminders appear here when they become due.</p>)}
       {(offset > 0 || more) && <nav className="cleared-pagination" aria-label="Notification pages">
         <button className="button secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - (manage ? 50 : 30)))}>Previous</button>

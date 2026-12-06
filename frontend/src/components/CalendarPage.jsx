@@ -1,3 +1,4 @@
+import { workspaceScope } from '../auth/workspace.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { baseUrl, calendarApi } from '../api/client'
 import { agendaDays, agendaRange, browserZone, calendarError, connectionLabel, eventLabel, operationStorage } from '../utils/calendar'
@@ -8,6 +9,7 @@ import { readCalendarView, saveCalendarView } from '../utils/calendarWeek'
 import './CalendarPage.css'
 
 export default function CalendarPage({ initialDay, initialTarget, onTargetHandled } = {}) {
+  const [ownerScope] = useState(workspaceScope)
   const [config, setConfig] = useState(null)
   const [status, setStatus] = useState(null)
   const [calendars, setCalendars] = useState([])
@@ -26,6 +28,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
   const [canonicalUrl, setCanonicalUrl] = useState('')
   const popup = useRef(null)
   const authorization = useRef(null)
+  const oauthBridge = useRef(null)
   const mounted = useRef(true)
   const requestVersion = useRef(0)
   const busyRef = useRef(false)
@@ -50,8 +53,11 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; clearInterval(authorization.current) }
-  }, [])
+    return () => {
+      mounted.current = false; clearInterval(authorization.current); oauthBridge.current?.()
+      if (!ownerScope.active()) { try { popup.current?.close() } catch { /* Browser isolation may prevent closing the old popup. */ } }
+    }
+  }, [ownerScope])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -121,19 +127,32 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     if (busyRef.current) return
     const callbackHost = new URL(config.oauth_callback_uri).hostname
     const apiHost = new URL(baseUrl, window.location.href).hostname
-    if (window.location.hostname !== callbackHost) {
+    if (config.local_development_only !== false && window.location.hostname !== callbackHost) {
       const canonical = new URL(window.location.href); canonical.hostname = callbackHost
       setError(`Open the app on ${callbackHost} before connecting so the authorization cookie matches.`)
       setNotice(''); setCanonicalUrl(canonical.href)
       return
     }
-    if (apiHost !== callbackHost) { setError('The app API address must use the same hostname as the Google callback. Use the development proxy or a matching API hostname.'); return }
+    if (config.local_development_only !== false && apiHost !== callbackHost) { setError('The app API address must use the same hostname as the Google callback. Use the development proxy or a matching API hostname.'); return }
+    oauthBridge.current?.()
     // Open synchronously so browsers recognize the user's click, before awaiting fetch.
     popup.current = window.open('', 'dehaze-calendar-oauth', 'popup,width=620,height=720')
     if (!popup.current) { setError('Allow popups for this app, then try connecting again.'); return }
     act(async () => {
       try {
         const result = await calendarApi.connect(config.account_id)
+        if (result.browser_challenge) {
+          const target = popup.current
+          const backendOrigin = new URL(config.oauth_callback_uri).origin
+          const onReady = (event) => {
+            if (event.source !== target || event.origin !== backendOrigin || event.data?.type !== 'dehaze-calendar-ready') return
+            target.postMessage({ type: 'dehaze-calendar-browser', challenge: result.browser_challenge }, backendOrigin)
+            oauthBridge.current?.()
+          }
+          window.addEventListener('message', onReady)
+          const timeout = window.setTimeout(() => oauthBridge.current?.(), 600000)
+          oauthBridge.current = () => { window.removeEventListener('message', onReady); clearTimeout(timeout); oauthBridge.current = null }
+        }
         popup.current.location = result.authorization_url
         setStatus((before) => ({ ...before, connected: false }))
         setNotice('Complete authorization in the Google window. This page will check for the connection.')
@@ -154,7 +173,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
           } catch { /* A temporary status failure does not restart or replay OAuth. */ }
           finally { checking = false }
         }, 2000)
-      } catch (failure) { try { popup.current?.close() } catch { /* The window may be isolated. */ } throw failure }
+      } catch (failure) { oauthBridge.current?.(); try { popup.current?.close() } catch { /* The window may be isolated. */ } throw failure }
     })
   }
 

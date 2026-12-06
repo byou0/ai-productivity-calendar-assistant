@@ -47,10 +47,15 @@ def expire_turns(connection, conversation_id):
         connection.execute("UPDATE chat_messages SET envelope = ? WHERE id = ?", (json.dumps(envelope), turn["assistant_message_id"]))
 
 
-def require_conversation(connection, conversation_id):
+def require_conversation(connection, conversation_id, allow_processing=False):
     row = connection.execute("SELECT * FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
     if row is None:
         raise ChatNotFound("Conversation not found")
+    from backend.services.conversation_lifecycle import ended, MESSAGE
+    if ended(row, now()):
+        processing = connection.execute("SELECT 1 FROM chat_turns WHERE conversation_id=? AND status='processing' AND lease_expires_at>=?", (conversation_id, now())).fetchone()
+        if not (allow_processing and processing and not row['retired_at']):
+            raise ChatConflict('conversation_expired', MESSAGE)
     return dict(row)
 
 
@@ -90,8 +95,8 @@ def create_conversation(conversation_id, is_temporary=False):
     with closing(get_connection()) as connection, connection:
         timestamp = now()
         connection.execute(
-            "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at, is_temporary) VALUES (?, ?, ?, ?, ?)",
-            (conversation_id, "New conversation", timestamp, timestamp, int(is_temporary)),
+            "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at, is_temporary,last_user_activity_at,temporary_managed) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (conversation_id, "New conversation", timestamp, timestamp, int(is_temporary), timestamp, int(is_temporary)),
         )
         return require_conversation(connection, conversation_id)
 
@@ -234,7 +239,7 @@ def insert_submission(connection, conversation_id, submission):
     for identifier, role, text in ((user_id, 'user', submission.text), (assistant_id, 'assistant', '')):
         connection.execute('INSERT INTO chat_messages(id,conversation_id,turn_id,role,text,created_at) VALUES (?,?,?,?,?,?)',
                            (identifier, conversation_id, turn_id, role, text, timestamp))
-    connection.execute('UPDATE conversations SET updated_at=? WHERE id=?', (timestamp, conversation_id))
+    connection.execute('UPDATE conversations SET updated_at=?,last_user_activity_at=? WHERE id=?', (timestamp, timestamp, conversation_id))
     return dict(connection.execute('SELECT * FROM chat_turns WHERE id=?', (turn_id,)).fetchone())
 
 
@@ -335,3 +340,43 @@ def finish_turn(turn, envelope, text=""):
         if changed:
             connection.execute("UPDATE chat_messages SET text = ?, envelope = ? WHERE id = ?", (text, json.dumps(envelope), turn["assistant_message_id"]))
             connection.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now(), turn["conversation_id"]))
+
+
+def retire_conversation(conversation_id):
+    """Idempotent temporary-only retirement. Permanent chats are never changed."""
+    with closing(get_connection()) as connection, connection:
+        connection.execute('BEGIN IMMEDIATE')
+        row = connection.execute('SELECT * FROM conversations WHERE id=?', (conversation_id,)).fetchone()
+        if row is None: return
+        if not row['is_temporary']: return
+        if connection.execute("SELECT 1 FROM chat_turns WHERE conversation_id=? AND status='processing' AND lease_expires_at>=?", (conversation_id, now())).fetchone():
+            raise ChatConflict('conversation_busy', 'Wait for the current reply before starting a new capture.')
+        connection.execute('UPDATE conversations SET retired_at=coalesce(retired_at,?) WHERE id=?', (now(),conversation_id))
+        connection.execute("UPDATE agent_interactions SET status='cancelled' WHERE conversation_id=? AND status='pending'", (conversation_id,))
+        connection.execute("UPDATE agent_actions SET status='cancelled' WHERE status IN ('planned','pending_confirmation','ready') AND turn_id IN (SELECT id FROM chat_turns WHERE conversation_id=?)", (conversation_id,))
+
+
+def cleanup_temporary(limit=25):
+    """Bounded serialized sweep. Pre-upgrade history is never automatically purged."""
+    from backend.services.conversation_lifecycle import TTL, timestamp
+    cutoff = (timestamp(now()) - TTL).isoformat()
+    with closing(get_connection()) as connection, connection:
+        connection.execute('BEGIN IMMEDIATE')
+        rows = connection.execute("""SELECT id FROM conversations WHERE is_temporary=1 AND temporary_managed=1
+            AND history_deleted_at IS NULL AND (retired_at IS NOT NULL OR coalesce(last_user_activity_at,created_at)<=?)
+            AND NOT EXISTS(SELECT 1 FROM chat_turns t WHERE t.conversation_id=conversations.id AND
+                ((t.status='processing' AND t.lease_expires_at>=?) OR EXISTS(SELECT 1 FROM agent_actions a
+                WHERE a.turn_id=t.id AND (a.status='executing' OR (a.undo_started_at IS NOT NULL AND a.undo_at IS NULL)))))
+            ORDER BY coalesce(last_user_activity_at,created_at),id LIMIT ?""", (cutoff,now(),max(1,min(limit,100)))).fetchall()
+        count = 0
+        for row in rows:
+            cid = row['id']
+            if connection.execute("""SELECT 1 FROM chat_turns t WHERE t.conversation_id=? AND
+                ((t.status='processing' AND t.lease_expires_at>=?) OR EXISTS(SELECT 1 FROM agent_actions a
+                WHERE a.turn_id=t.id AND (a.status='executing' OR (a.undo_started_at IS NOT NULL AND a.undo_at IS NULL))))""", (cid,now())).fetchone(): continue
+            connection.execute("UPDATE notification_rules SET action_id=NULL WHERE action_id IN (SELECT a.id FROM agent_actions a JOIN chat_turns t ON t.id=a.turn_id WHERE t.conversation_id=?)", (cid,))
+            for table in ('agent_interactions','chat_edits','agent_undo_requests','chat_turns'):
+                connection.execute(f'DELETE FROM {table} WHERE conversation_id=?', (cid,))
+            connection.execute("UPDATE conversations SET retired_at=coalesce(retired_at,?),history_deleted_at=?,title='Expired Quick Capture' WHERE id=?", (now(),now(),cid))
+            count += 1
+        return count

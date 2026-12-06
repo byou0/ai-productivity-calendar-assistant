@@ -18,7 +18,7 @@ from google_auth_oauthlib.flow import Flow
 from oauthlib.oauth2 import OAuth2Error
 import requests
 
-from backend.repositories import calendar as repository
+from backend.services.calendar_context import repository
 from backend.services.calendar_errors import CalendarFailure
 
 
@@ -43,6 +43,9 @@ class Settings:
 
 
 def settings():
+    from backend.services.calendar_context import configuration
+    scoped=configuration()
+    if scoped is not None: return scoped
     load_dotenv(ROOT / '.env', override=False)
     filename = Path(os.getenv('GOOGLE_OAUTH_CLIENT_FILE', 'backend/credentials.calendar-web.json'))
     config = Settings(os.getenv('GOOGLE_LOCAL_ACCOUNT_ID', 'local-dev'),
@@ -139,7 +142,7 @@ def credentials_for(account_id):
     config = settings()
     row = repository.account(account_id)
     if not row['credentials'] or row['needs_authorization']:
-        raise CalendarFailure(409, 'calendar_disconnected', 'Connect this local profile to Google Calendar first.')
+        raise CalendarFailure(409, 'calendar_disconnected', 'Connect Google Calendar first.')
     try:
         credentials = Credentials.from_authorized_user_info(json.loads(decrypt(config, row['credentials'])), SCOPES)
         if not credentials.valid:

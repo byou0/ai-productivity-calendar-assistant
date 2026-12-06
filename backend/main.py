@@ -24,9 +24,13 @@ async def lifespan(app: FastAPI):
     install_calendar_log_filter()
     from backend.services.notification_scheduler import start
     scheduler = start()
+    from backend.services.conversation_cleanup import start as start_chat_cleanup
+    chat_cleanup = start_chat_cleanup()
     try:
         yield
     finally:
+        if chat_cleanup:
+            chat_cleanup.shutdown(wait=True)
         if scheduler:
             scheduler.shutdown(wait=True)
 
@@ -71,3 +75,13 @@ app.add_middleware(
 @app.get("/")
 async def root():
     return {"message": "Function FastAPI"}
+
+
+# PostgreSQL is an explicit, fail-closed milestone mode. Legacy repositories and
+# the local scheduler are not mounted until their ownership migration is complete.
+import os
+from backend.postgres.database import require_production_database
+require_production_database()
+if os.getenv('DATABASE_URL', '').strip():
+    from backend.postgres.app import create_app
+    app = create_app()

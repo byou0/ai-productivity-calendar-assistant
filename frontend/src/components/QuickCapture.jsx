@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import Icon from './Icon'
-import { readChatState, shouldSubmitChatKey, writeChatState } from '../utils/chat'
+import { bindChatState, shouldSubmitChatKey } from '../utils/chat'
 import RecurrenceFields from './RecurrenceFields'
 import PriorityField from './PriorityField'
 import { newScheduleFromDue } from '../utils/recurrence'
 
 export default function QuickCapture({ onCreate, disabled, embedded = false }) {
+  const [chatStorage] = useState(bindChatState)
+  const { read: readChatState, write: writeChatState } = chatStorage
   const [text, setText] = useState(() => readChatState('manual.text', ''))
   const [taskMode, setTaskMode] = useState(() => readChatState('manual.taskMode', false))
   const [section, setSection] = useState(() => readChatState('manual.section', 'inbox'))

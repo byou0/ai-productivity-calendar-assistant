@@ -22,8 +22,8 @@ from backend.api.items import item_timezone
 from backend.database import get_connection
 from backend.schemas import ItemCreate, ItemRead, ScheduledReminderCreate
 from backend.services import records
-from backend.ai.proposals import CreationBatch, CLASSIFICATION, strict_schema
-from backend.recurrence_schemas import Schedule
+from backend.ai.proposals import BatchSubmission, CLASSIFICATION, strict_schema
+from backend.ai.write_tools import AgentSchedule
 from backend.chat_schemas import MessageCreate, RetryRequest
 from backend.organization import organization_context
 
@@ -38,7 +38,7 @@ class ScreenshotRequest(BaseModel):
 
 class Suggestion(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    kind: Literal['task', 'event', 'scheduled_routine', 'passive_routine']
+    kind: Literal['task', 'note', 'event', 'scheduled_routine', 'passive_routine']
     title: str = Field(min_length=1, max_length=1024)
     description: str | None
     location: str | None
@@ -52,7 +52,7 @@ class Suggestion(BaseModel):
     timezone: str | None
     source_text: str
     warnings: list[str]
-    recurrence: Schedule | None = None
+    recurrence: AgentSchedule | None = None
     inferred_fields: list[str] = Field(default_factory=list, max_length=12)
     needs_clarification: bool = False
     reminder: ScheduledReminderCreate | None = None
@@ -85,6 +85,7 @@ generate guessed occurrences. Explicit timezones use IANA names;
 otherwise null. The user will review and correct these drafts before saving.'''
 INSTRUCTIONS += '\nSet needs_clarification=true when essential recurrence information is missing. Never replace incomplete scheduled recurrence with a passive routine.'
 INSTRUCTIONS += '\nFor recurrence timezone absent from the source, use the supplied applicable timezone and label recurrence.timezone in inferred_fields. Preserve extracted scheduled start/end times for routines too.'
+INSTRUCTIONS += '\nReference material or ideas without an actionable obligation may be notes. Preserve their source text; do not invent a task deadline merely to classify them.'
 INSTRUCTIONS += '\nIf an exact reminder request accompanies a task, preserve it in reminder, not as a fabricated task deadline. A specific day without a time uses remind_date; use remind_at only for an explicit exact time. Ambiguous reminder windows stay in description with a warning, not an arbitrary scheduled notification. Routines/events use optional notification suggestions at review, not standalone task reminders.'
 
 def normalized_image(encoded):
@@ -137,7 +138,19 @@ def extract_screenshot(payload: ScreenshotRequest, timezone=Depends(item_timezon
             raise HTTPException(502, 'Extraction was incomplete. Try a smaller crop.')
         if not response.output_text:
             raise HTTPException(422, 'No extraction was returned. Try a clearer screenshot.')
-        return Extraction.model_validate_json(response.output_text)
+        extracted = json.loads(response.output_text)
+        for suggestion in extracted.get('suggestions', []):
+            if isinstance(suggestion, dict) and suggestion.get('recurrence'):
+                try:
+                    suggestion['recurrence'] = AgentSchedule.model_validate(suggestion['recurrence']).model_dump(mode='json')
+                except ValidationError as failure:
+                    original = json.dumps(suggestion['recurrence'], ensure_ascii=False)
+                    reasons = '; '.join(issue['msg'] for issue in failure.errors(include_input=False, include_context=False)[:5])
+                    suggestion['description'] = (suggestion.get('description') or '') + '\nExtracted recurrence needs correction: ' + original
+                    suggestion['warnings'] = [*(suggestion.get('warnings') or []), 'Recurrence was not accepted: ' + reasons]
+                    suggestion['recurrence'] = None
+                    suggestion['needs_clarification'] = True
+        return Extraction.model_validate(extracted)
     except AuthenticationError:
         raise HTTPException(503, 'The backend API credentials were not accepted.') from None
     except RateLimitError:
@@ -146,7 +159,7 @@ def extract_screenshot(payload: ScreenshotRequest, timezone=Depends(item_timezon
         raise HTTPException(503, 'Could not reach the AI service. Nothing was saved.') from None
     except APIStatusError:
         raise HTTPException(502, 'The AI request failed. Check that the configured model supports images and structured outputs.') from None
-    except ValidationError:
+    except (ValidationError, ValueError, TypeError, AttributeError):
         raise HTTPException(502, 'The extracted details were invalid. Try a clearer crop.') from None
 
 class ReviewedTask(BaseModel):
@@ -183,7 +196,7 @@ class ReviewedBatch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     conversation_id: UUID
     request_id: UUID
-    batch: CreationBatch
+    batch: BatchSubmission
 
 
 def finish_review(turn, failure=None):
@@ -213,7 +226,7 @@ def review_batch(body: ReviewedBatch, request: Request, timezone=Depends(item_ti
     timezone = timezone or organization_context()[2].key
     encoded = body.batch.model_dump_json()
     fingerprint = sha256(encoded.encode()).hexdigest()
-    source = '\n'.join(proposal.source_text for proposal in body.batch.proposals)[:6500]
+    source = '\n'.join(str(proposal.get('source_text', '')) for proposal in body.batch.proposals)[:6500]
     conversations.create_conversation(str(body.conversation_id), True)
     try:
         turn, claimed = conversations.claim_submission(str(body.conversation_id), MessageCreate(

@@ -1,3 +1,4 @@
+import { features } from '../auth/config.js'
 import { useEffect, useRef, useState } from 'react'
 import { calendarApi } from '../api/client'
 import { browserZone, calendarError, eventForm, eventPayload, localCandidates, shouldRetainOperation } from '../utils/calendar'
@@ -128,7 +129,7 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
           {!editable && <button className="button secondary" type="button" onClick={close}>Close</button>}
         </div>
       </form>
-      {current && !googleAlerts && <SourceReminderSettings kind="calendar_event" id={current.id} calendarId={current.calendar_id} revision={current.etag} dateOnly={Boolean(current.start.date)} />}
+      {features.notifications && current && !googleAlerts && <SourceReminderSettings kind="calendar_event" id={current.id} calendarId={current.calendar_id} revision={current.etag} dateOnly={Boolean(current.start.date)} />}
       {current && googleAlerts && <p className="field-hint">Google Calendar already manages reminders for this event. App alerts are not duplicated.</p>}
     </div>
   </dialog>

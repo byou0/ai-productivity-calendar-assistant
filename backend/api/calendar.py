@@ -45,7 +45,7 @@ RequestKey = Annotated[str, Header(alias='Idempotency-Key', min_length=8, max_le
 Version = Annotated[str, Header(alias='If-Match', min_length=1, max_length=256, pattern=r'^"[^"\x00-\x1f\x7f]+"$')]
 
 
-@router.get('/config', response_model=CalendarClientConfig)
+@router.get('/config', response_model=CalendarClientConfig, response_model_exclude_defaults=True)
 def client_config():
     config = auth.settings()
     return {'account_id': config.account_id, 'oauth_callback_uri': config.redirect_uri}

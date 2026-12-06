@@ -20,9 +20,106 @@ npm --prefix frontend run preview
 ```
 
 For deployment, provide a same-origin `/api` reverse proxy or set `VITE_API_URL`
-before building, and configure backend CORS for the frontend origin. Never put API
-keys in frontend environment variables. Vite's development proxy is not a production
+before building, and configure backend CORS for the frontend origin. Only a
+Supabase publishable/anon key belongs in frontend configuration; server secrets do not. Vite's development proxy is not a production
 API server; a preview/deployment must also have an API connection configured.
+
+## Supabase authentication and PostgreSQL mode
+
+Copy `frontend/.env.example` to `frontend/.env.local` and supply the public URL and
+publishable key from the **same** Supabase project as the backend. Never use a
+service-role/secret key. The file is gitignored. `VITE_AUTH_MODE=supabase` explicitly
+requires authentication; incomplete configuration displays a setup error rather
+than opening the workspace. Supplying Supabase variables also enables this mode.
+With no Supabase variables (or explicit `VITE_AUTH_MODE=sqlite`), the existing
+single-workspace SQLite interface remains available. The backend must use the
+matching database mode; there is no automatic SQLite fallback or data import.
+
+The supported Supabase client handles email/password sign-in, registration, email
+confirmation, session persistence, PKCE confirmation redirects, and token refresh.
+In Supabase Auth, enable Email sign-in and configure the frontend Site URL and
+allowed redirect URL (local `http://localhost:5173`, plus the deployed origin).
+The confirmation email's redirect returns to that origin. A confirmation link
+opened in another browser may require a subsequent password sign-in.
+
+The workspace mounts only after session restoration/sign-in. Sign out closes it
+immediately; signing in again switches accounts. The single API transport supplies
+the current access token to FastAPI, which independently verifies JWTs and ownership.
+Refresh occurs before requests when needed; 401 does not automatically replay a
+mutation. A Google authorization 401 prompts Calendar reconnection without logging
+out the Supabase user. A failed session restore offers retry or password sign-in.
+
+Account changes abort pending requests, fence late results, and remount the workspace.
+Manual capture drafts, Chat selections/drafts/outboxes, and Calendar write recovery
+are namespaced by user. Old callbacks cannot write into a new account's namespace.
+Re-signing into the original account restores that account's own unfinished drafts;
+logout does not erase server conversations or actions. Benign Calendar view preferences
+are kept. Browser storage is not an authorization boundary or encrypted secret store;
+use a trusted browser profile and protect the application against XSS.
+
+### Available PostgreSQL interface
+
+- Tasks, notes, captures, recurring tasks, routines, reminders and Cleared history.
+- Full Chat and temporary Quick Capture, persisted questions/confirmations and supported Undo.
+- Per-user Calendar connection/preferences/events and the existing popup challenge handshake.
+- Screenshot extraction and confirmed task/note/routine/event import, with account-scoped drafts.
+- Notifications and reminder settings are supported after backend migration 0005 and worker startup. Browser alerts require explicit permission and an open application.
+- Message editing remains unavailable. Unsupported operations never access SQLite.
+
+### Local startup
+
+For Vercel and the separate FastAPI/worker services, see the repository's
+[deployment runbook](../backend/DEPLOYMENT.md). Set public build-time API/Auth
+variables explicitly; the Vite development proxy does not run on Vercel.
+
+From repository root, with an already migrated development database. Copy the
+example only on first setup; edit an existing `.env.local` rather than overwriting it:
+
+```powershell
+npm --prefix frontend ci
+Copy-Item frontend/.env.example frontend/.env.local
+# Edit frontend/.env.local with public values before continuing.
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+In another terminal:
+
+```powershell
+npm --prefix frontend run dev
+```
+
+Open `http://localhost:5173`. Leave `VITE_API_URL` unset to use the local Vite proxy.
+For a separate backend origin, set it to that backend's root URL, and configure
+`CORS_ALLOWED_ORIGINS` with the exact frontend origin. Use HTTPS on both deployed
+origins. Changes to `VITE_` settings require restarting Vite/rebuilding the frontend.
+
+Backend-only secrets stay in the project-root `.env`: restricted `DATABASE_URL`,
+`OPENAI_API_KEY`, Google client file/secret and `GOOGLE_TOKEN_ENCRYPTION_KEY`.
+`MIGRATION_DATABASE_URL` is administrator configuration for migrations only.
+Backend `SUPABASE_URL` must match the frontend project; retain asymmetric JWT
+verification and its configured audience. Set `NOTIFICATIONS_SCHEDULER_ENABLED=0`
+for this PostgreSQL milestone. See [backend setup](../backend/POSTGRES.md) and
+[Calendar OAuth configuration](../backend/CALENDAR.md).
+
+### Acceptance and tests
+
+1. Register an account, confirm its email if required, and sign in. Verify invalid
+   credentials show an error, and reload restores the session without another login.
+2. Create/edit a task, a recurring task and a routine; complete an occurrence and
+   inspect Cleared. Add/edit an attached reminder.
+3. Use Chat to propose a task, confirm it and Undo it. Promote a Quick Capture conversation.
+4. Leave a Manual draft/pending conversation, sign out, then sign in as a different
+   user. Verify no previous items, Chat, pending cards, drafts or Calendar status appear.
+   Re-signing into the original account restores only its own state.
+5. Connect Calendar using the deployed/local callback configuration. Real Google
+   mutations require a deliberately selected test calendar and explicit operator approval.
+6. Verify screenshot extraction/review/confirmation, account-scoped drafts, notification read/dismiss/settings, and session-expiration recovery. See `backend/SCREENSHOT_IMPORT.md`.
+
+Run tracked authentication tests with `npm --prefix frontend run test:auth`, plus
+`npm --prefix frontend run lint` and `npm --prefix frontend run build`.
+The existing local frontend regression suite uses Node's test runner. Automated
+Auth tests use mocks; a real Supabase-issued sign-in and production email delivery
+remain manual acceptance checks. No automated test creates a real Auth account.
 
 ## Dashboard
 
@@ -271,7 +368,7 @@ use distinct labels. Available Edit/Undo controls and the persisted transcript a
 Workspace buttons, filters, completion controls and Calendar controls share hover,
 pressed and focus feedback. Reduced-motion preferences disable their transitions.
 
-## Notifications
+## Notifications (SQLite mode only)
 
 The header bell shows the persistent inbox, unread count, source navigation and
 reminder settings. In-app delivery works without browser permission. Enable browser

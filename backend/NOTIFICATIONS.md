@@ -2,7 +2,7 @@
 
 ## Operation
 
-Notifications use the existing SQLite connection/transaction conventions. Startup
+SQLite notifications use the existing connection/transaction conventions. PostgreSQL uses owner-scoped repositories and a separate dispatcher as documented below. Startup
 adds notification tables without rebuilding or deleting existing task, routine,
 conversation or Calendar data:
 
@@ -89,6 +89,7 @@ an event failure or recreated on retry. Review reminder settings separately.
 ## API and interface
 
 - `GET /notifications?limit=30&offset=0`: delivered inbox and unread count.
+- `DELETE /notifications/{id}`: persistently dismiss an alert (idempotent while retained).
 - `PATCH /notifications/{id}/read`: `{ "read": true }` or false.
 - `GET /notifications/{id}/target`: validate the current source binding before navigation.
 - `GET /notifications/rules`: bounded rule pages; optional source/calendar filters.
@@ -122,9 +123,9 @@ a browser crash or unsupported constructor after claiming can lose an OS alert,
 but the in-app record remains. Old backlog is not replayed as browser alerts on
 every app open. Closing the app stops browser alerts, not database scheduling.
 
-## Local profile and deployment
+## SQLite local profile and deployment
 
-There is **no application authentication or multi-user task isolation**. The
+SQLite mode has **no application authentication or multi-user task isolation**. The
 server selects the existing `GOOGLE_LOCAL_ACCOUNT_ID`; clients cannot select a
 notification owner. Inbox/rule/receipt queries are account-scoped and a database
 bound to another profile fails closed. Use separate databases for separate local
@@ -149,10 +150,7 @@ needs a shared production database and proper authentication first. Sleeping/fre
 instances delay processing until they wake. Do not expose this local-profile API
 publicly as a multi-user service.
 
-A later PostgreSQL migration must port the additive tables, uniqueness constraints,
-transaction fencing, parameter syntax and SQLite JSON queries. It must preserve
-delivery/receipt identities and introduce authenticated source ownership; no
-PostgreSQL migration is included here.
+PostgreSQL support, authenticated ownership and production worker configuration are described below. SQLite-specific queries are confined to the SQLite repositories; no SQL-replacement shim is used.
 
 ## Implementation files
 
@@ -179,3 +177,83 @@ are not implemented.
 Provider references: [APScheduler 3.x lifecycle](https://apscheduler.readthedocs.io/en/3.x/userguide.html),
 [browser Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API),
 [Google reminder defaults](https://developers.google.com/workspace/calendar/api/concepts/reminders).
+
+
+## PostgreSQL deployment
+
+Migration **0005_notifications.sql** adds `notifications.dismissed_at`, an enabled-rule index, and the bounded `app.claim_notification_work(uuid)` dispatcher. It does not delete records, change credentials, or weaken forced RLS. Do not edit applied migrations 0001?0004. Startup requires 0005 before this version can serve PostgreSQL requests.
+
+The API uses only `DATABASE_URL` and verified Supabase JWT identity. Rules, inbox pages, read/unread, dismissal, navigation and browser receipts retain the existing HTTP contracts and owner predicates. `account_id` is the verified Auth UUID, not `GOOGLE_LOCAL_ACCOUNT_ID`. The SQLite profile singleton is not used in PostgreSQL.
+
+**No notification scheduler runs in PostgreSQL API processes.** Run a separate Railway worker service or Render Background Worker from the same checkout:
+
+```text
+python -m backend.notification_worker
+```
+
+APScheduler wakes every 15 seconds, starting immediately. The database, not APScheduler memory, owns all schedules and delivery state. Multiple workers are safe: bounded dispatch locks owner rows with `SKIP LOCKED`, then records a five-minute token-fenced owner lease. Processing checks that lease and rule revision in each publishing transaction. A stopped worker's work is recoverable after lease expiry. Each dispatch claims at most ten owners, and each owner processes at most 100 rules and five Calendar reads. This is polling with bounded lag, not precise real-time delivery.
+
+The worker uses two restricted connections:
+
+- `NOTIFICATION_MAINTENANCE_DATABASE_URL`: execution-only dispatch role. It can execute only `app.claim_notification_work(uuid)` and has no direct application-table/sequence access, role memberships, superuser or BYPASSRLS privileges. The hardened SECURITY DEFINER function has fixed `pg_catalog` search_path, no dynamic SQL or caller-selected user IDs, bounded work, and no PUBLIC/API execution grants. It returns only leased owner IDs.
+- `DATABASE_URL`: the ordinary restricted application connection. The worker derives its internal identity only from dispatcher claims and processes each owner through the existing transaction-local RLS context. This connection cannot enumerate global work. No worker path uses `MIGRATION_DATABASE_URL` or Supabase service-role credentials.
+
+### One-time provisioning
+
+Use an administrative migration session, not the application's runtime connection. Create the dedicated login once, with a separately assigned private password:
+
+```sql
+CREATE ROLE dehaze_notification_maintenance LOGIN NOSUPERUSER NOBYPASSRLS
+ NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+```
+
+Assign its password securely with your database tooling; never put the password in committed SQL. If the role exists before migration 0005, that migration grants only schema USAGE and function EXECUTE. If provisioning the role afterward, apply these two grants explicitly:
+
+```sql
+GRANT USAGE ON SCHEMA app TO dehaze_notification_maintenance;
+GRANT EXECUTE ON FUNCTION app.claim_notification_work(uuid) TO dehaze_notification_maintenance;
+```
+
+Then run the existing explicit migration runner from repository root:
+
+```powershell
+backend\.venv\Scripts\python.exe -m backend.postgres.migrate
+```
+
+Configure the worker's private dispatch URL in `.env`/hosting secrets. Supabase Session pooler usernames are project-qualified: `dehaze_notification_maintenance.PROJECT_REF`, with the matching role password and TLS (`sslmode=require`). Do not change the working API/migration URLs. Restart FastAPI only after migration succeeds, then start the separate worker.
+
+The API remains usable without dispatch credentials after migration, but server-side notification generation requires the worker. An explicitly started worker fails closed if its credentials, grants or migration state are invalid. No elevated fallback is attempted. Do not expose maintenance or migration secrets to Vercel/React. Remove migration credentials from hosted API/worker environments; use them only for explicit migrations. Size connection pools for both services; `POSTGRES_POOL_MAX_SIZE=2` is a reasonable starting worker setting.
+
+Calendar reminder verification needs the same stable Google token-encryption key and Calendar configuration as the API, so existing encrypted per-user tokens can refresh. It never creates or changes Google events. Calendar errors retain retry cooldowns; disconnected generations are hidden immediately. Successful external event creation cannot be atomic with saving its app reminder: failures retain the successful event and display a reminder warning. Local task/routine creation and accepted reminder rules share a transaction. Undo cancels attached rules and refuses to overwrite later rule edits.
+
+### Frontend and acceptance
+
+The existing bell, settings, optional creation/confirmation reminders and foreground alerts are enabled in PostgreSQL mode. Browser alert preference/device IDs are account-scoped. Late requests are fenced by the shared transport, and active foreground alerts close on logout/account changes. Permission is requested only after explicit Enable browser alerts; denied permission never disables the in-app inbox. Dismissal persists across scans/reloads; marking read remains separate.
+
+After applying 0005 and starting the worker:
+
+1. Sign in, create a dated task with its optional reminder enabled. Pick a timing shortly in the past for an isolated test item, or wait for an upcoming trigger. Within a scan/poll interval verify the bell count and saved title/time.
+2. Mark read/unread, refresh, then dismiss; confirm dismissal persists. Check Manage reminders can edit/disable a rule and rejects stale revisions.
+3. Complete a recurring occurrence before its reminder, or pause a scheduled routine. Verify that occurrence does not produce an alert. Passive routines never get inferred reminders.
+4. Explicitly enable browser alerts. A newly delivered test notification should appear at most once per account/device, including after reload. Permission denial must leave in-app notifications working.
+5. Switch accounts: inbox, preferences, pending requests and alerts must remain isolated. Undo a test AI creation with an accepted reminder; its rule and deliveries should be cancelled.
+6. Calendar testing uses mocked services automatically. Any live test must use a separately authorized test event/calendar; the scheduler itself performs reads/token refresh only.
+
+### Verification and limits
+
+Run PostgreSQL integration tests only with `TEST_POSTGRES_ADMIN_URL` pointing to disposable local PostgreSQL (CREATEDB/CREATEROLE needed). Fixtures never target hosted Supabase. OpenAI and Google are mocked. Useful commands:
+
+```powershell
+backend\.venv\Scripts\python.exe -m unittest backend.postgres.tests.test_notifications_postgres -v
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/postgres/tests -t .
+# For SQLite tests, set DATABASE_URL empty in the test process.
+backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests
+cd frontend
+node --test tests/*.test.js specs/*.test.js
+npm.cmd run lint
+npm.cmd run build
+```
+
+Existing explicit pending reminders, including eligible imported reminders, are bridged on the first worker scan; ordinary dated tasks do not gain reminders automatically. Date-only saved reminders use the displayed 9 AM default until edited. Delivery does not change task/reminder completion state.
+
+Browser delivery remains foreground best effort: closed tabs receive no browser alert, and a crash after receipt claim may suppress a popup while leaving the in-app record intact. There is no Web Push or email. Google-side changes are eventually observed; no SQLite/PostgreSQL transaction can make external Calendar availability atomic. Delivery/history retention is unchanged; no destructive cleanup is added.

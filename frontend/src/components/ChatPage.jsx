@@ -1,13 +1,16 @@
+import { features } from '../auth/config.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { beginQuickCapture, canAnswerInteraction, chatIdFromHash, creationKey, draftKey, ensureQuickCapture, hasPendingInteraction, initialConversation, promoteQuickCapture, readChatState,
-  selectionKey, shouldSubmitChatKey, submissionWasAccepted, writeChatState } from '../utils/chat'
+import { beginQuickCapture, captureHasEnded, canAnswerInteraction, chatIdFromHash, creationKey, draftKey, ensureQuickCapture, hasPendingInteraction, initialConversation, promoteQuickCapture, bindChatState,
+  selectionKey, shouldSubmitChatKey, submissionWasAccepted } from '../utils/chat'
 import Icon from './Icon'
 import ResponseBlocks from './ResponseBlocks'
 import { conversationForDisplay } from '../utils/chatPresentation'
 import './ChatPage.css'
 
 export default function ChatPage({ active, compact = false, onDataChanged, onEditResource }) {
+  const [chatStorage] = useState(bindChatState)
+  const { read: readChatState, write: writeChatState } = chatStorage
   const selectedKey = selectionKey(compact)
   const creatingKey = creationKey(compact)
   const [selected, setSelected] = useState(() => initialConversation(compact))
@@ -47,6 +50,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
   const composerId = compact ? 'quick-capture-message' : 'chat-message'
 
   const selectConversation = useCallback((id, navigate = true) => {
+    if (!chatStorage.active()) return
     selectedRef.current = id
     setSelected(id); setDetail(null); setLoading(Boolean(id)); setError('')
     setDraft(readChatState(draftKey(id, compact), ''))
@@ -54,7 +58,21 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     setEditing(readChatState(`edit.${id}`))
     writeChatState(selectedKey, id)
     if (navigate && !compact) window.location.hash = id ? `chat/${id}` : 'chat'
-  }, [compact, selectedKey, setDraft, setOutbox, setSelected, setDetail, setLoading, setError, setEditing])
+  }, [compact, selectedKey, chatStorage, readChatState, writeChatState, setDraft, setOutbox, setSelected, setDetail, setLoading, setError, setEditing])
+
+  const clearExpiredCapture = useCallback((failure, id) => {
+    if (!compact || !captureHasEnded(failure) || selectedRef.current !== id) return false
+    // Preserve unsent draft text, but never carry a stale interaction/outbox forward.
+    const unsent = readChatState(draftKey(id, true), '')
+    if (unsent) writeChatState(draftKey(null, true), unsent)
+    writeChatState(`outbox.${id}`, null)
+    writeChatState(`edit.${id}`, null)
+    writeChatState(creatingKey, null)
+    selectConversation(null, false)
+    setSubmittedControl(null)
+    setError('This capture has ended. Your saved items are kept; you can start a new capture.')
+    return true
+  }, [compact, creatingKey, readChatState, writeChatState, selectConversation])
 
   useEffect(() => {
     if (compact) return
@@ -65,13 +83,13 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     }
     window.addEventListener('hashchange', routeChanged)
     return () => window.removeEventListener('hashchange', routeChanged)
-  }, [compact, selectConversation])
+  }, [compact, selectConversation, readChatState])
 
   useEffect(() => {
     if (compact || !active || !selected) return
     writeChatState('selected', selected)
     if (window.location.hash === '#chat') window.history.replaceState(null, '', `#chat/${selected}`)
-  }, [active, selected, compact])
+  }, [active, selected, compact, writeChatState])
 
   useEffect(() => {
     if (!active || compact) return
@@ -101,6 +119,8 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
         }
         if (current.messages.at(-1)?.status === 'processing' || workingId === selected) timer = window.setTimeout(restore, 2500)
       } catch (error) {
+        if (controller.signal.aborted || selectedRef.current !== selected) return
+        if (clearExpiredCapture(error, selected)) return
         if (error.name !== 'AbortError') {
           setError(error.message); setLoading(false)
           if (workingId === selected) timer = window.setTimeout(restore, 4000)
@@ -109,7 +129,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     }
     restore()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [active, selected, refresh, workingId, creating])
+  }, [active, selected, refresh, workingId, creating, readChatState, writeChatState, clearExpiredCapture])
 
   const messageCount = detail?.messages.length
   const lastMessageStatus = detail?.messages.at(-1)?.status
@@ -122,10 +142,16 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     if (compact) {
       if (loading || inFlight.current || outbox || detail?.messages.at(-1)?.status === 'processing') return
       if ((selected && detail?.id !== selected || hasPendingInteraction(detail?.messages) || draft.trim() || editing || detail?.messages.at(-1)?.status === 'failed')
-          && !window.confirm('This capture has unfinished work. Start a new capture? The previous conversation and saved items will be kept.')) return
-      selectConversation(null, false)
-      writeChatState(creatingKey, null)
-      setError('')
+          && !window.confirm('This capture has unfinished work. Start a new capture? The previous temporary conversation will end. Saved items will be kept.')) return
+      creatingRef.current = true; setCreating(true)
+      try {
+        if (selected) await api.retireConversation(selected)
+        selectConversation(null, false)
+        writeChatState(creatingKey, null)
+        setSubmittedControl(null); setError('')
+      } catch (failure) {
+        if (!clearExpiredCapture(failure, selected)) setError(`${failure.message} Your current capture is kept. Try New capture again.`)
+      } finally { creatingRef.current = false; setCreating(false) }
       return
     }
     creatingRef.current = true; setCreating(true); setError('')
@@ -149,7 +175,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
       // Keep per-ID draft/outbox state for the full Chat instance to restore.
       if (selectedRef.current === id) selectConversation(null, false)
       window.location.hash = `chat/${id}`
-    } catch (failure) { setError(`${failure.message} This capture is kept; try Continue in AI Chat again.`) }
+    } catch (failure) { if (!clearExpiredCapture(failure, id)) setError(`${failure.message} This capture is kept; try Continue in AI Chat again.`) }
     finally { promotingRef.current = false; setPromoting(false) }
   }
 
@@ -196,6 +222,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
         if (pending.kind === 'message' && !readChatState(`draft.${id}`, '')) setDraft('')
       }
     } catch (error) {
+      if (clearExpiredCapture(error, id)) return
       if (pending.kind === 'edit' && [409, 422].includes(error.status)) {
         writeChatState(`outbox.${id}`, null)
         if (selectedRef.current === id) setOutbox(null)
@@ -219,12 +246,12 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: draft, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat' } }, id)
   }
 
-  function respondToControl(interaction, control, reminderChoices = []) {
+  function respondToControl(interaction, control, reminderChoices = [], creationChoices = []) {
     if (loading || inFlight.current || outbox || selectedControl?.interactionId === interaction.interaction_id) return
     setSubmittedControl({ conversationId: selectedRef.current, interactionId: interaction.interaction_id, controlId: control.id })
     transmit({ kind: 'message', body: { client_message_id: crypto.randomUUID(), text: control.label,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', source: compact ? 'quick_capture' : 'chat',
-        interaction_id: interaction.interaction_id, control_id: control.id, ...(reminderChoices.length ? { reminder_choices: reminderChoices } : {}) } })
+        interaction_id: interaction.interaction_id, control_id: control.id, ...(creationChoices.length ? { creation_choices: creationChoices } : {}), ...(reminderChoices.length ? { reminder_choices: reminderChoices } : {}) } })
   }
 
   function editMessage(message) {
@@ -248,7 +275,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     try {
       const result = actionId ? await api.undoAction(id, actionId, crypto.randomUUID()) : await api.undoTurn(id, turnId, crypto.randomUUID())
       onDataChanged?.({ calendarChanged: result.calendar_changed })
-    } catch (failure) { setError(failure.message); onDataChanged?.({ calendarChanged: true }) }
+    } catch (failure) { if (!clearExpiredCapture(failure, id)) setError(failure.message); onDataChanged?.({ calendarChanged: true }) }
     finally { inFlight.current = false; setWorkingId(null); setRefresh((value) => value + 1) }
   }
 
@@ -283,7 +310,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
             <p className="field-hint">Editing does not reverse saved actions.{activeMutations ? ' Undo the affected workspace actions first, or cancel and send a new correction. Calendar changes require explicit updates.' : ''}</p>
             <button className="button secondary" type="submit" disabled={busy || Boolean(outbox) || loading || activeMutations || !editing.text.trim()}>Save and regenerate</button>
             <button className="text-button" type="button" disabled={busy || Boolean(outbox)} onClick={cancelEdit}>Cancel</button>
-          </form> : <><p className="chat-text">{message.text}</p>{message.id === latestUser?.id && message.status !== 'processing' && <button className="text-button" disabled={busy || loading || Boolean(outbox)} onClick={() => editMessage(message)}>Edit message</button>}</>
+          </form> : <><p className="chat-text">{message.text}</p>{features.messageEditing && message.id === latestUser?.id && message.status !== 'processing' && <button className="text-button" disabled={busy || loading || Boolean(outbox)} onClick={() => editMessage(message)}>Edit message</button>}</>
             : message.envelope ? <ResponseBlocks envelope={message.envelope} selectedControl={selectedControl} busy={busy} onUndo={latest?.status === 'processing' || outbox || loading ? undefined : undoAction}
               onEdit={latest?.status === 'processing' || outbox || loading || !onEditResource ? undefined : editResource}
               onControl={canAnswerInteraction(latest, outbox, loading) ? respondToControl : undefined}

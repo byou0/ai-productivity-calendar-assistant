@@ -56,6 +56,8 @@ def initialize(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS notification_worker_leases (
         name TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at TEXT NOT NULL)''')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_notification_inbox ON notifications(account_id,status,delivered_at DESC,id)')
+    if 'dismissed_at' not in {row['name'] for row in conn.execute('PRAGMA table_info(notifications)')}:
+        conn.execute('ALTER TABLE notifications ADD COLUMN dismissed_at TEXT')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_notification_rules_scan ON notification_rules(account_id,checked_at,id)')
 
 
@@ -94,6 +96,13 @@ def set_read(identifier, read):
     with closing(get_connection()) as conn, conn:
         require_workspace(conn)
         if not conn.execute("UPDATE notifications SET read_at=? WHERE id=? AND account_id=? AND status='delivered'", (now().isoformat() if read else None, identifier, account_id())).rowcount:
+            raise RecordNotFound('Notification no longer exists.')
+
+
+def dismiss(identifier):
+    with closing(get_connection()) as conn, conn:
+        require_workspace(conn)
+        if not conn.execute("UPDATE notifications SET dismissed_at=coalesce(dismissed_at,?),status='cancelled' WHERE id=? AND account_id=?",(now().isoformat(),identifier,account_id())).rowcount:
             raise RecordNotFound('Notification no longer exists.')
 
 

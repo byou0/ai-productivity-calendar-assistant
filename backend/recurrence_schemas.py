@@ -13,9 +13,9 @@ class Schedule(BaseModel):
     model_config = ConfigDict(extra='forbid')
     frequency: Literal['daily', 'weekly', 'weekdays', 'monthly']
     start_date: date
-    weekdays: list[int] = Field(default_factory=list, max_length=7)
+    weekdays: list[int] = Field(default_factory=list, max_length=7, description='Only frequency=weekdays uses this list: Monday=0 through Sunday=6. For weekly, daily and monthly use []; weekly follows start_date weekday.')
     day_of_month: int | None = Field(default=None, ge=1, le=31, strict=True)
-    scheduled_time: time | None = None
+    scheduled_time: time | None = Field(default=None, description='LOCAL wall-clock HH:MM or HH:MM:SS, without UTC offset or Z. Timezone is supplied separately and daylight saving follows it.')
     timezone: str = Field(default_factory=lambda: organization_context()[2].key)
 
     @field_validator('timezone')
