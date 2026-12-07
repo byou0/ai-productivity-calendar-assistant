@@ -141,6 +141,8 @@ class CompletedOccurrenceRead(BaseModel):
     entry_kind: Literal['recurring_occurrence']
     parent_item_id: int
     mark_id: str
+    parent_revision: str | None = None
+    can_reopen: bool = False
     title: str
     description: str | None
     type: Literal['task']
@@ -159,6 +161,10 @@ class CompletedRecurringTaskRead(BaseModel):
     id: str
     entry_kind: Literal['recurring_task']
     parent_item_id: int
+    parent_revision: str | None = None
+    latest_mark_id: str | None = None
+    latest_occurrence_date: date | None = None
+    can_reopen: bool = False
     title: str
     type: Literal['task']
     section: Literal['cleared']

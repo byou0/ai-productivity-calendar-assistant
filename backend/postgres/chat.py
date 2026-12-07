@@ -40,6 +40,10 @@ class Chat:
         with self.store.transaction() as conn:
             if name=='get_routine': return {'ok':True,'data':scheduling.describe(conn,self.user,'routine',args.routine_id)}
             if name=='get_task_recurrence': return {'ok':True,'data':scheduling.describe(conn,self.user,'task',args.item_id)}
+            if name=='list_task_completions':
+                from backend.postgres.cleared import completed_history
+                page=completed_history(conn,self.user,args.item_id,args.limit,args.offset)
+                return {'ok':True,'data':{**page,'records':[items.wire(row) for row in page['records']]}}
             if name=='get_reminder': return {'ok':True,'data':items.wire(reminders.get(conn,self.user,args.reminder_id))}
             if name=='list_reminders':
                 rows=reminders.listing(conn,self.user,args.item_id)

@@ -24,12 +24,12 @@ export function ItemRow({ item, onSelect, onToggle, busy, showSection = false, o
 }
 
 
-export default function ItemList({ title, subtitle, tone = 'neutral', icon = 'tasks', items, onSelect, onToggle, busyIds, onViewAll, preview = false, emptyText = 'Nothing here yet.', showSection = false, onProcess, onDiscuss, onEmptyAction, emptyActionLabel }) {
+export default function ItemList({ title, subtitle, tone = 'neutral', icon = 'tasks', items, onSelect, onToggle, busyIds, onViewAll, preview = false, emptyText = 'Nothing here yet.', showSection = false, onProcess, onDiscuss, onReopenOccurrence, onEmptyAction, emptyActionLabel }) {
   const [expanded, setExpanded] = useState(false)
   const shown = preview && !expanded ? items.slice(0, 4) : items
   return <section className={`section-box tone-${tone} ${expanded ? 'expanded' : ''}`}>
     <header className="section-heading"><span className="section-icon"><Icon name={icon} size={19} /></span><div><h2>{title}<span className="section-count">{items.length}</span></h2><p>{subtitle}</p></div>{preview && items.length > 4 && <button className="icon-button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}><Icon name={expanded ? 'close' : 'expand'} size={16} /></button>}</header>
-    <div className="section-items">{shown.length ? shown.map((item) => item.entry_kind === 'recurring_task' ? <ClearedRecurringTask key={item.id} item={item} onSelect={onSelect} /> : <ItemRow key={item.id} item={item} onSelect={onSelect} onToggle={onToggle} busy={busyIds.has(item.id)} showSection={showSection} onProcess={onProcess} onDiscuss={onDiscuss} />) : <div className="empty-section"><span className="empty-line" />{emptyText}{onEmptyAction && <button className="button secondary" onClick={onEmptyAction}>{emptyActionLabel}</button>}</div>}</div>
+    <div className="section-items">{shown.length ? shown.map((item) => item.entry_kind === 'recurring_task' ? <ClearedRecurringTask key={item.id} item={item} onSelect={onSelect} onReopenOccurrence={onReopenOccurrence} busy={busyIds.has(item.parent_item_id)} /> : <ItemRow key={item.id} item={item} onSelect={onSelect} onToggle={onToggle} busy={busyIds.has(item.id)} showSection={showSection} onProcess={onProcess} onDiscuss={onDiscuss} />) : <div className="empty-section"><span className="empty-line" />{emptyText}{onEmptyAction && <button className="button secondary" onClick={onEmptyAction}>{emptyActionLabel}</button>}</div>}</div>
     {(onViewAll || (preview && items.length > 4)) && <footer className="section-footer">{preview && items.length > 4 && <button className="text-button" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : `Show ${items.length - 4} more`}</button>}{onViewAll && <button className="text-button view-all" onClick={onViewAll}>View all<Icon name="arrow" size={14} /></button>}</footer>}
   </section>
 }

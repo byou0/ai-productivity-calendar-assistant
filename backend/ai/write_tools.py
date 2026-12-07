@@ -1,7 +1,7 @@
 """Typed write proposals; backend planning, confirmation and execution stay authoritative."""
 
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, AwareDatetime
 from backend.schemas import ItemCreate, ScheduledReminderCreate
 from backend.ai.context import compact_schema
 from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, Schedule
@@ -198,14 +198,21 @@ class MarkTask(ItemTarget):
     status: Literal['completed', 'skipped']
 
 
+class ReopenTaskOccurrence(ItemTarget):
+    mark_id: str = Field(min_length=1)
+    expected_marked_at: AwareDatetime
+
+
 MODELS = {'create_item': CreateItem, 'update_item': UpdateItem, 'delete_item': ItemTarget,
           'create_routine': CreateRoutine, 'update_routine': UpdateRoutine,
           'mark_routine': MarkRoutine, 'set_task_recurrence': TaskRecurrence,
           'mark_task_occurrence': MarkTask,
+          'reopen_task_occurrence': ReopenTaskOccurrence,
           'create_reminder': CreateReminder, 'update_reminder': UpdateReminder,
           'delete_reminder': ReminderTarget, 'request_clarification': Clarification,
           'resolve_interaction': Resolve}
 DESCRIPTIONS = {
+    'reopen_task_occurrence': 'Reopen one exact completed recurring-task occurrence. Read get_task_recurrence recent_completed_occurrences for its mark_id (id), marked_at and can_reopen plus current task revision. For an unambiguous request to undo the latest completion choose the most recently marked completion, not the next scheduled date. Match a requested historical date exactly; clarify ambiguous targets and do not guess if outside the returned history. Use expected_marked_at from that record. Soft-removes only that completion; keeps the parent active, recurrence anchor and other completions. No extra confirmation for this local change. Replaced/removed schedules cannot be reopened. Reuse action_key on retries.',
     'create_routine': 'Create a habit/practice, not a repeating obligation (use create_item recurrence_schedule for rent, timesheets, trash). schedule=null is ONLY for explicitly unscheduled elapsed-time/activity tracking, NEVER a fallback for missing recurrence information. Support daily, weekly, weekdays (Monday=0), or monthly with required day_of_month=1..31. Clarify missing essential day before proposing creation. Time is optional; do not invent notification times. One persistent routine, no task copies.',
     'update_routine': 'Edit a retrieved routine or pause/resume it using typed changes and the retrieved expected_revision. Omit unchanged fields; a schedule change with value=null explicitly makes it passive. Resolve similar names using find_routines; clarify if multiple plausible matches. Never guess IDs.',
     'mark_routine': 'Record a completion or skip using the exact current outstanding.rule_id and occurrence_date returned by get_routine/find_routines. For a passive mark both are null and status=completed. No arbitrary backdating, no completing all missed occurrences. Reuse a stable action_key for retries.',

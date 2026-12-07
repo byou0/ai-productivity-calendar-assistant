@@ -36,6 +36,34 @@ export function markPayload(record, status = 'completed', requestId = crypto.ran
   return { request_id: requestId, expected_revision: record.revision, status,
     ...(target ? { rule_id: target.rule_id, occurrence_date: target.occurrence_date } : {}) }
 }
+
+// Older/cached Cleared projections lack mark IDs or revisions. Resolve the
+// completion the user actually saw, never a newer completion that arrived later.
+export async function reopenCompletedOccurrence(client, row) {
+  const id = row.parent_item_id
+  let target = row
+  if (!target.mark_id) {
+    const page = await client.taskCompletions(id)
+    const observed = Date.parse(row.completed_at)
+    const matches = page.records.filter(record => Number.isFinite(observed) && Date.parse(record.completed_at) === observed
+      && (!row.occurrence_date || record.occurrence_date === row.occurrence_date))
+    if (matches.length !== 1) throw new Error('This completion changed or is ambiguous. Refresh Cleared or choose an exact occurrence in Completed history.')
+    target = matches[0]
+  }
+  if (target.can_reopen === false && target.parent_revision) {
+    throw new Error('This occurrence belongs to an inactive or replaced schedule and cannot be reopened.')
+  }
+  const revision = row.parent_revision || target.parent_revision || (await client.taskRecurrence(id)).revision
+  try {
+    await client.reopenTaskOccurrence(id, target.mark_id, { expected_revision: revision, expected_marked_at: target.completed_at })
+  } catch (failure) {
+    if (failure.status === 404 && failure.detail === 'Not Found') {
+      throw new Error('The running backend does not support reopening occurrences yet. Restart or update the backend, then refresh this page.', { cause: failure })
+    }
+    throw failure
+  }
+  return target
+}
 export function recurrenceLabel(record) {
   if (record.paused) return 'Paused'
   if (record.outstanding) return `${record.outstanding.overdue ? 'Overdue · ' : 'Due · '}${record.outstanding.occurrence_date}`

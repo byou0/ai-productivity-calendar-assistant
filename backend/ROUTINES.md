@@ -6,6 +6,36 @@ their item editor. Task-list completion records the targeted occurrence and
 keeps the parent active. Manual task creation can configure recurrence before
 saving; `/items` also accepts an optional `recurrence_schedule` atomically.
 
+Completed recurring occurrences can be reopened individually. In Cleared, uncheck
+the grouped card to reopen its most recently completed occurrence, or expand
+Completed history and uncheck a specific row. Completing an active occurrence
+also offers Undo completion. These controls never complete/reopen the parent or
+change the recurrence anchor. The existing outstanding/next-occurrence policy
+determines which occurrence appears on the active card; an older reopened miss
+does not displace a more recent outstanding occurrence.
+
+The grouped checkmark remains a real button when cached/older list responses lack
+reopen metadata. Clicking resolves the exact completion timestamp shown on that
+card through existing history reads before submitting; it never substitutes a
+newer completion. Known read-only occurrences have a disabled button and visible
+explanation. The new reopen endpoint must be loaded in the running backend;
+an older backend's missing route produces an explicit restart/update message.
+
+`POST /items/{item_id}/recurrence/marks/{mark_id}/reopen` requires
+`expected_revision` (parent revision) and `expected_marked_at` (the observed
+completion timestamp). It soft-retires just that completion, retaining its receipt
+and timestamps. Identical retries are harmless; stale/replaced completions conflict.
+Removed/replaced schedules and archived/completed parents are protected: historical
+completion records stay readable but cannot be reopened into an obsolete schedule.
+No schema migration is needed. SQLite uses its existing immediate transaction;
+PostgreSQL locks the owner-scoped parent and mark under forced RLS.
+
+AI uses `get_task_recurrence` (20 recent completions), optionally paginated
+`list_task_completions`, then `reopen_task_occurrence` with the exact mark and
+timestamp. It must clarify ambiguous tasks/occurrences and never guess a mark ID.
+The reopen is journaled separately from action Undo. Supported Undo restores the
+same completion only if the parent/history and retained mark have not changed.
+
 AI Chat and Quick Capture share routine tools and journaled actions, including
 occurrence completion. The shared item-update path rejects parent completion, moving to Cleared, and
 note conversion while recurrence is active. AI deletion of tasks with recurrence

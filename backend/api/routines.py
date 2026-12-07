@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from backend.database import get_connection
-from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction, MarkEdit
+from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction, OccurrenceReopen, MarkEdit
 from backend.repositories import routines
 from backend.services.records import RecordConflict, RecordNotFound, DueConflict
 from backend.schemas import CompletedOccurrencePage
@@ -105,6 +105,11 @@ def mark_task(item_id: int, data: OccurrenceAction):
 @router.patch('/routines/{routine_id}/marks/{mark_id}')
 def edit_mark(routine_id: int, mark_id: str, data: MarkEdit):
     return call(routines.edit_mark, routine_id, mark_id, data.expected_marked_at, data.marked_at)
+
+
+@router.post('/items/{item_id}/recurrence/marks/{mark_id}/reopen')
+def reopen_task_occurrence(item_id: int, mark_id: str, data: OccurrenceReopen):
+    return call(routines.reopen_task, item_id, mark_id, data)
 
 
 @router.delete('/routines/{routine_id}/marks/{mark_id}', status_code=204)
