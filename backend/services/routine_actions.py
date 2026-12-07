@@ -4,11 +4,11 @@ from copy import deepcopy
 from uuid import uuid4
 
 from backend.repositories import routines
-from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction
+from backend.recurrence_schemas import RoutineCreate, RoutineUpdate, TaskSchedule, OccurrenceAction, OccurrenceReopen
 from backend.services.records import RecordConflict
 from backend.repositories.conversations import ChatConflict, now
 
-OPERATIONS = {'create_routine', 'update_routine', 'mark_routine', 'set_task_recurrence', 'mark_task_occurrence'}
+OPERATIONS = {'create_routine', 'update_routine', 'mark_routine', 'set_task_recurrence', 'mark_task_occurrence', 'reopen_task_occurrence'}
 
 
 def kind(operation):
@@ -37,6 +37,7 @@ def execute(conn, operation, args, action_id):
     before_state = state(conn, resource_kind, ident) if ident else None
     before = routines.describe(conn, 'routine' if resource_kind == 'routine' else 'task', ident) if ident else None
     before_item = None
+    reopened = None
     if resource_kind == 'item' and before_state:
         from backend.organization import project
         before_item = project(before_state['parent'], connection=conn)
@@ -52,6 +53,12 @@ def execute(conn, operation, args, action_id):
         after = routines.update('task', ident, TaskSchedule.model_validate({
             'expected_revision': args['expected_revision'], 'schedule': args['schedule'],
             'replace_existing_due': args.get('replace_existing_due', False)}), conn)
+    elif operation == 'reopen_task_occurrence':
+        if not any(mark['id'] == args['mark_id'] for mark in before_state['marks']):
+            raise RecordConflict('That occurrence is already reopened or no longer available. Read its current history.')
+        reopened = routines.reopen_task(ident, args['mark_id'], OccurrenceReopen.model_validate({
+            'expected_revision': args['expected_revision'], 'expected_marked_at': args['expected_marked_at']}), conn)
+        after = routines.describe(conn, 'task', ident)
     else:
         routines.mark('routine' if resource_kind == 'routine' else 'task', ident,
             OccurrenceAction.model_validate({'request_id': 'agent-' + action_id, 'expected_revision': args['expected_revision'],
@@ -64,7 +71,8 @@ def execute(conn, operation, args, action_id):
         after = {**project(snapshot(conn, 'item', ident), connection=conn), 'recurrence': after}
     return {'resource_id': ident, 'before': before, 'after': after,
             'recurrence_before': before_state, 'recurrence_after': state(conn, resource_kind, ident),
-            'summary': f"{operation.replace('_', ' ').capitalize()}: {after['title']}"}
+            'reopened_mark': reopened,
+            'summary': f"Reopened {after['title']} occurrence scheduled {reopened['occurrence_date']}" if reopened else f"{operation.replace('_', ' ').capitalize()}: {after['title']}"}
 
 
 def comparable(value):
@@ -88,11 +96,18 @@ def reverse(conn, action):
     current = state(conn, resource_kind, ident)
     if comparable(current) != comparable(after):
         raise ChatConflict('undo_conflict', 'This routine/task or its history changed. Undo newer changes first; no history was overwritten.')
+    reopened = result.get('reopened_mark')
+    if reopened:
+        saved = conn.execute('SELECT * FROM recurrence_marks WHERE id=? AND item_id=?', (reopened['id'], ident)).fetchone()
+        if not saved or dict(saved) != reopened:
+            raise ChatConflict('undo_conflict', 'The reopened occurrence changed. No history was overwritten.')
     table = 'routines' if resource_kind == 'routine' else 'items'
     column = 'routine_id' if resource_kind == 'routine' else 'item_id'
     if before is None:
         conn.execute(f'DELETE FROM {table} WHERE id=?', (ident,))
     else:
+        if reopened:
+            conn.execute('UPDATE recurrence_marks SET deleted_at=NULL WHERE id=?', (reopened['id'],))
         # Preserve receipts for undone marks so delayed submissions cannot replay them.
         prior_marks = {mark['id'] for mark in before['marks']}
         for mark in after['marks']:

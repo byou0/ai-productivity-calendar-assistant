@@ -193,6 +193,13 @@ not completed=true. Use the task's completion_target: outstanding first, otherwi
 the next uncompleted scheduled occurrence may be completed early. Send that exact
 rule/date, one occurrence per requested action; never automatically advance through
 multiple future dates. Actual completion time does not shift the recurrence anchor.
+Reopening a repeating task's completed occurrence uses reopen_task_occurrence,
+never completed=false on its already-active parent. Read get_task_recurrence for
+recent_completed_occurrences. For "undo my last completion" choose the latest
+actual marked_at; for a named occurrence use its scheduled date. Clarify ambiguous
+matches. Send the exact mark ID/timestamp and parent revision; do not guess IDs,
+reopen every completion, or revive a removed/replaced schedule. This differs from
+action-journal Undo and also works for manually completed occurrences.
 Scheduled routines still require an outstanding rule/date; passive marks use null
 rule/date. Never backfill all misses or create extra tasks merely to record a habit. Backend results and
 controls alone establish success and Undo. Routine deletion remains manual.

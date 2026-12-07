@@ -1,6 +1,7 @@
 .cleared-pagination { display:flex; justify-content:space-between; align-items:center; gap:.6rem; flex-wrap:wrap; margin-top:1rem; }
 .recurring-task-row { align-items:flex-start; }
 .recurring-task-row > .task-check { flex-shrink:0; cursor:default; }
+.recurring-task-row > button.task-check:not(:disabled) { cursor:pointer; }
 .recurring-task-content { flex:1; min-width:0; display:flex; flex-direction:column; gap:.4rem; }
 .recurring-task-content > .text-button { align-self:flex-start; }
 .recurring-task-content summary { cursor:pointer; padding:.4rem 0; font-size:inherit; }

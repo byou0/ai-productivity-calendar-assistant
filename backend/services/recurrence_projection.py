@@ -43,6 +43,10 @@ def describe_state(kind, row, rules, marks):
             'last_completed_at': last, 'elapsed_seconds': max(0, (current - datetime.fromisoformat(last)).total_seconds()) if last else None,
             'outstanding': outstanding, 'next_occurrence': next_occurrence,
             'completion_target': outstanding or (next_occurrence if kind == 'task' else None),
+            'recent_completed_occurrences': [
+                {**{key: mark[key] for key in ('id', 'rule_id', 'occurrence_date', 'marked_at')}, 'can_reopen': bool(active and mark['rule_id'] == active['id'] and not row.get('archived_at') and not row.get('completed_at'))}
+                for mark in sorted((mark for mark in marks if mark['status'] == 'completed' and not mark.get('deleted_at')),
+                                   key=lambda mark: (mark['marked_at'], mark['id']), reverse=True)[:20]] if kind == 'task' else [],
             'show_in_overview': bool(row.get('show_in_overview', 0))}
 
 

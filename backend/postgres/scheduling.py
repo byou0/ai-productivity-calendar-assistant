@@ -124,6 +124,24 @@ def history(conn,user,kind,ident,start,end):
     return history_state(kind,ident,saved['rules'],saved['marks'],start,end)
 
 
+def reopen_task(conn,user,ident,mark_id,data):
+    row = parent(conn,user,'task',ident,True)
+    mark = conn.execute('SELECT * FROM app.recurrence_marks WHERE owner_id=%s AND item_id=%s AND id=%s FOR UPDATE',
+        (user.id,ident,mark_id)).fetchone()
+    if not mark: raise HTTPException(404,'Completed occurrence not found')
+    if mark['marked_at'] != data.expected_marked_at: raise RecordConflict('This occurrence changed. Reload its history before reopening.')
+    if mark['deleted_at']: return wire(mark)
+    if row['revision'] != data.expected_revision: raise RecordConflict('This task changed. Reload before reopening its occurrence.')
+    active = conn.execute('SELECT id FROM app.recurrence_rules WHERE owner_id=%s AND item_id=%s AND valid_until IS NULL',(user.id,ident)).fetchone()
+    if row['completed_at'] or row['archived_at'] or not active or active['id'] != mark['rule_id']:
+        raise RecordConflict('Only an active task occurrence from its current schedule can be reopened.')
+    if mark['status'] != 'completed': raise RecordConflict('Only completed occurrences can be reopened.')
+    saved = conn.execute('UPDATE app.recurrence_marks SET deleted_at=%s WHERE owner_id=%s AND id=%s RETURNING *',
+        (recurrence.now(),user.id,mark_id)).fetchone()
+    touch(conn,user,'task',ident)
+    return wire(saved)
+
+
 def edit_mark(conn,user,ident,mark_id,expected,value=None):
     parent(conn,user,'routine',ident,True)
     row = conn.execute('SELECT * FROM app.recurrence_marks WHERE owner_id=%s AND routine_id=%s AND id=%s FOR UPDATE',(user.id,ident,mark_id)).fetchone()

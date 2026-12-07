@@ -6,7 +6,7 @@ import ChatPage from './components/ChatPage'
 import CalendarPage from './components/CalendarPage'
 import RoutinesPage from './components/RoutinesPage'
 import RoutinesPreview from './components/RoutinesPreview'
-import { markPayload } from './utils/recurrence'
+import { markPayload, reopenCompletedOccurrence } from './utils/recurrence'
 import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
 import ClearedList from './components/ClearedList'
@@ -231,17 +231,42 @@ export default function App({ account = null, onLogout } = {}) {
         const target = shown || current.completion_target || current.outstanding
         if (!target) throw new Error('No occurrence is available. Open the task to check its schedule.')
         const record = shown ? item.recurrence : current
-        await api.markTask(item.id, { ...markPayload({ ...record, completion_target: target }, 'completed', `complete:${record.revision}:${target.rule_id}:${target.occurrence_date}`), rule_id: target.rule_id, occurrence_date: target.occurrence_date })
+        const marked = await api.markTask(item.id, { ...markPayload({ ...record, completion_target: target }, 'completed', `complete:${record.revision}:${target.rule_id}:${target.occurrence_date}`), rule_id: target.rule_id, occurrence_date: target.occurrence_date })
         // Completion is already persisted. Invalidate history even if the detail
         // refresh below fails, so Cleared cannot stay stale after a successful POST.
         setRetry((value) => value + 1)
         setNotice({ message: 'Occurrence completed. This repeating task stays active.' })
-        try { upsert(await api.item(item.id)) }
+        try {
+          const fresh = await api.item(item.id)
+          upsert(fresh)
+          setNotice({ message: 'Occurrence completed. This repeating task stays active.', occurrence: {
+            parent_item_id: item.id, parent_revision: fresh.revision, mark_id: marked.id,
+            completed_at: marked.marked_at, occurrence_date: marked.occurrence_date } })
+        }
         catch (failure) { throw new Error(`Occurrence completed, but its task could not be refreshed: ${failure.message}`, { cause: failure }) }
       } else await updateItem(item.id, completionPatch(item, retainedCompletions))
     }
     catch (error) { setError(error.message) }
     finally { processingItems.current.delete(item.id); setBusyIds((current) => { const next = new Set(current); next.delete(item.id); return next }) }
+  }
+
+  async function reopenOccurrence(row) {
+    const id = row.parent_item_id
+    if (processingItems.current.has(id)) return
+    processingItems.current.add(id)
+    setBusyIds(current => new Set(current).add(id)); setError('')
+    try {
+      const target = await reopenCompletedOccurrence(api, row)
+      setRetry(value => value + 1)
+      setNotice({ message: `Occurrence scheduled ${target.occurrence_date} reopened. Other completions were kept.` })
+      try { upsert(await api.item(id)) }
+      catch (failure) { setError(`Occurrence reopened, but the task could not be refreshed: ${failure.message}`) }
+      return { ok: true, occurrence_date: target.occurrence_date }
+    } catch (failure) { setError(failure.message); return { ok: false, message: failure.message } }
+    finally {
+      processingItems.current.delete(id)
+      setBusyIds(current => { const next = new Set(current); next.delete(id); return next })
+    }
   }
 
   async function create(text, taskOptions) {
@@ -271,7 +296,7 @@ export default function App({ account = null, onLogout } = {}) {
   const selected = items.find((item) => item.id === selectedId)
   const returnToOverview = ['archive', 'section'].includes(page) || page === 'tasks' && taskFilter === 'cleared'
   const listProps = {
-    onSelect: (item) => openItem(item), onToggle: toggle, busyIds,
+    onSelect: (item) => openItem(item), onToggle: toggle, onReopenOccurrence: reopenOccurrence, busyIds,
     onEmptyAction: query ? clearSearch : returnToOverview ? () => navigate('overview') : focusCapture,
     emptyActionLabel: query ? 'Clear search' : returnToOverview ? 'Go to Overview' : 'Capture a thought',
     onProcess: processThought, onDiscuss: discuss,
@@ -329,7 +354,7 @@ export default function App({ account = null, onLogout } = {}) {
           disabled={!ready || loading} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         <ChatPage active={page === 'chat'} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
-        <div className="save-status" role="status">{notice && <><span>{notice.message}</span>{notice.itemId && <button type="button" className="text-button" onClick={() => { const item = items.find((entry) => entry.id === notice.itemId); if (item) openItem(item) }}>Open item</button>}<button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
+        <div className="save-status" role="status">{notice && <><span>{notice.message}</span>{notice.occurrence && <button type="button" className="text-button" disabled={busyIds.has(notice.occurrence.parent_item_id)} onClick={() => reopenOccurrence(notice.occurrence)}>Undo completion</button>}{notice.itemId && <button type="button" className="text-button" onClick={() => { const item = items.find((entry) => entry.id === notice.itemId); if (item) openItem(item) }}>Open item</button>}<button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {Object.entries(loadErrors).map(([area, message]) => <div key={area} className="error-banner" role="alert"><div><strong>{area === 'archive' ? 'Archive could not be refreshed.' : 'Active items could not be refreshed.'}</strong><p>{message} {ready ? 'Available items are still shown.' : 'Try again to load this part of your workspace.'}</p></div><button className="button secondary" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>)}
         {loading && !ready ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>
           {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('section', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('section', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><div className="overview-side-stack"><RoutinesPreview onOpen={() => navigate('routines')} /><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div></div>}

@@ -112,3 +112,9 @@ class MarkEdit(BaseModel):
     @classmethod
     def utc_mark(cls, value):
         return value.astimezone(timezone.utc)
+
+
+class OccurrenceReopen(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    expected_revision: str = Field(min_length=1)
+    expected_marked_at: AwareDatetime

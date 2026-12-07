@@ -52,10 +52,16 @@ npm.cmd run build
 ## Manual acceptance
 
 1. Restart backend/frontend and sign in. Overview → Quick Capture → Import screenshot.
-2. Extract a synthetic assignment/reference-note image. Verify nothing was saved. Correct classification/dates and check each review box.
-3. Review included items; edit a title/exclude an item; confirm. Verify task/note and attached reminder. Refresh, verify no duplicates, and try supported Undo.
+2. Extract a synthetic assignment/reference-note image. Verify nothing was saved. Valid items start selected; incomplete items show Needs attention. Expand one compact card to correct classification, dates, recurrence, or other details. The other cards remain visible and edited values update their summaries.
+3. Select the items to include, then Review selected items. The list stays visible above the shared confirmation summary. Confirm explicitly authorizes creation, including Calendar writes. To change staged details, Cancel review and edit selection before staging again. Verify task/note and attached reminder. Refresh, verify no duplicates, and try supported Undo from Details.
 4. Stage another review and cancel. Try corrupt/oversized files and missing dates. Verify clear feedback and no unintended creations.
 5. Leave drafts, switch accounts: the second account must not see them. Return to restore the original account's tab session.
 6. Live event acceptance requires an explicitly authorized test calendar. Automated tests do not mutate Google.
 
 Real sign-in, image-recognition quality and live Calendar operations remain manual acceptance checks. Mocked tests verify contracts and persistence, not recognition accuracy.
+
+Batch results appear on the original cards (Created, Failed, Skipped). Retry reply recovers recorded unfinished Calendar operations using the saved request identity; it does not repeat OCR or successful creations. Resolve uncertain operations before reviewing remaining drafts. Successfully created cards cannot be selected again. Drafts and results survive reload in the same account/tab. Times retain the existing browser-timezone conversion and daylight-saving checks; recurring Calendar series remain unsupported and require another classification rather than silently saving one occurrence.
+
+Calendar extraction distinguishes timed, explicitly all-day, contextually inferred all-day, and unresolved date-only entries through optional `time_interpretation` metadata. A holiday/day-long observance may be inferred from the image and date context; missing times alone are not evidence. Inferred entries are labelled. Date-only appointments/shifts stay unselected and cannot enter review until the user chooses All day or supplies valid start/end times. Missing dates remain invalid, using the existing labelled year-inference rules rather than inventing a year. User edits drive validation and payloads; extraction metadata never resets them. All-day dates use calendar-date endpoints with an exclusive end day, without timezone conversion.
+
+Screenshot-card time display defaults to AM/PM. Set backend `SCREENSHOT_TIME_FORMAT=24h` for 24-hour summaries (`12h` restores AM/PM). The server returns `time_format` alongside extraction results, outside the AI output schema; the draft session retains that display value on reload. This is a server setting for now, with no frontend toggle or browser preference. It affects new extractions and never changes entered times, timezones, or Calendar payloads.

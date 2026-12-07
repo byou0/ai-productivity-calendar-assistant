@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from backend.api.items import item_timezone
-from backend.api.screenshot_import import ScreenshotRequest, Extraction, ReviewedTask, ReviewedBatch, extract_screenshot
+from backend.api.screenshot_import import ScreenshotRequest, ExtractionResult, ReviewedTask, ReviewedBatch, extract_screenshot
 from backend.chat_schemas import MessageCreate, RetryRequest, TurnResponse
 from backend.schemas import ItemRead
 from backend.organization import organization_context
@@ -42,7 +42,7 @@ def router(verifier, database):
     def service(user=Depends(verifier), pool=Depends(database)):
         return Chat(pool, user)
 
-    @routes.post('/extract', response_model=Extraction)
+    @routes.post('/extract', response_model=ExtractionResult)
     def extract(body: ScreenshotRequest, user=Depends(verifier), timezone=Depends(item_timezone)):
         # Shared image validation, normalization and provider handling. No SQL or files.
         return extract_screenshot(body, timezone)

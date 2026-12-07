@@ -1,5 +1,6 @@
 """Real disposable PostgreSQL, verified JWTs and mocked vision/Google only."""
 import base64
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import io
 import json
@@ -198,3 +199,75 @@ class ScreenshotPostgresTests(unittest.TestCase):
         self.assertEqual(self.post(path, retry).json(), result.json())
         self.assertEqual(self.google.inserts, 1)
         self.assertEqual(len(self.client.get('/items', headers=self.headers_a).json()), 1)
+
+    def test_multiple_events_selection_edits_partial_results_and_saved_retry(self):
+        self.calendar_setup(); self.connect_google()
+        proposals = []
+        for index, title in enumerate(('Lecture', 'Seminar', 'Excluded')):
+            event = deepcopy(EVENT); event['title'] = title
+            for endpoint in ('start', 'end'):
+                event[endpoint]['date_time'] = event[endpoint]['date_time'].replace('2026-12-08', f'2026-12-{8 + index:02d}')
+            proposals.append({'operation': 'create_calendar_event', 'event': {
+                'action_key': f'event_{index}', 'scope': 'broad', 'assumptions': [], 'event': event}})
+        body, _, question = self.review(self.batch(proposals))
+        self.assertEqual(self.google.inserts, 0, 'Staging must not write events')
+        original = self.google.call
+        failed = False
+        def transport(resource, method, **arguments):
+            nonlocal failed
+            if method == 'insert' and arguments.get('body', {}).get('summary') == 'Seminar' and not failed:
+                failed = True; self.google.fail_after_insert = True
+            return original(resource, method, **arguments)
+        choices = [{'action_id': action['action_id'], 'included': index != 2,
+                    'title': 'Edited lecture' if index == 0 else None}
+                   for index, action in enumerate(question['preview'])]
+        with patch.object(self.google, 'call', side_effect=transport):
+            response, confirmation = self.respond(body, question, creation_choices=choices)
+            self.assertEqual(response.json()['status'], 'failed', response.text)
+            blocks = response.json()['assistant_message']['envelope']['blocks']
+            statuses = [block['status'] for block in blocks if block['type'] == 'action_result']
+            self.assertIn('succeeded', statuses); self.assertIn('failed', statuses); self.assertIn('cancelled', statuses)
+            self.assertEqual(self.post(f"/batches/{body['conversation_id']}/respond", confirmation).json(), response.json())
+            retry = {'retry_request_id': str(uuid4())}
+            path = f"/batches/{body['conversation_id']}/turns/{response.json()['assistant_message']['turn_id']}/retry"
+            recovered = self.post(path, retry)
+            self.assertEqual(recovered.json()['status'], 'succeeded', recovered.text)
+            self.assertEqual(self.post(path, retry).json(), recovered.json())
+        self.assertEqual(self.google.inserts, 2)
+        self.assertCountEqual([row['summary'] for row in self.google.events[str(self.a.id)].values()], ['Edited lecture', 'Seminar'])
+        history = self.client.get(f"/chat/conversations/{body['conversation_id']}", headers=self.headers_a)
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(self.post(path, retry, self.headers_b).status_code, 404)
+        self.vision.assert_not_called()
+
+    def test_date_only_interpretation_mixed_review_and_calendar_payloads(self):
+        self.calendar_setup(); self.connect_google()
+        holiday = dict(kind='event', title='Christmas Day', description=None, location=None, due_date=None,
+            due_time=None, start_date='2026-12-25', end_date=None, start_time=None, end_time=None,
+            all_day=False, time_interpretation='inferred_all_day', timezone=None,
+            source_text='Fri 25 Christmas Day', warnings=['Holiday in the December 2026 calendar.'])
+        appointment = {**holiday, 'title': 'Appointment Friday', 'time_interpretation': 'unresolved', 'warnings': []}
+        self.vision.return_value.__enter__.return_value.responses.create.return_value = SimpleNamespace(
+            status='completed', output_text=json.dumps({'suggestions': [holiday, appointment], 'warnings': []}))
+        extraction = self.post('/extract?timezone=America/New_York', {'image_base64': self.image, 'context': 'December 2026'})
+        self.assertEqual(extraction.status_code, 200, extraction.text)
+        parsed, unresolved = extraction.json()['suggestions']
+        self.assertTrue(parsed['all_day']); self.assertFalse(unresolved['all_day'])
+        self.assertEqual(unresolved['time_interpretation'], 'unresolved')
+        all_day = {'title': parsed['title'], 'start': {'date': parsed['start_date']}, 'end': {'date': '2026-12-26'}}
+        def proposed(key, event):
+            return {'operation': 'create_calendar_event', 'event': {
+                'action_key': key, 'scope': 'broad', 'assumptions': [], 'event': event}}
+        invalid = {'title': unresolved['title'], 'start': {}, 'end': {}}
+        body, _, question = self.review(self.batch([proposed('holiday', all_day), proposed('timed', EVENT), proposed('unresolved', invalid)]))
+        self.assertEqual(len(question['preview']), 2)
+        self.assertEqual(len(question['invalid_items']), 1)
+        self.assertEqual(self.google.inserts, 0)
+        result, reply = self.respond(body, question)
+        self.assertEqual(result.json()['status'], 'succeeded', result.text)
+        self.assertEqual(self.post(f"/batches/{body['conversation_id']}/respond", reply).json(), result.json())
+        self.assertEqual(self.google.inserts, 2)
+        records = self.google.events[str(self.a.id)].values()
+        saved = next(record for record in records if record['summary'] == 'Christmas Day')
+        self.assertEqual(saved['start'], {'date': '2026-12-25'})
+        self.assertEqual(saved['end'], {'date': '2026-12-26'})

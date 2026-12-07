@@ -6,7 +6,7 @@ from psycopg_pool import PoolTimeout
 from pydantic import ValidationError
 from backend.postgres.database import owned_transaction
 from backend.postgres import scheduling,reminders
-from backend.recurrence_schemas import RoutineCreate,RoutineUpdate,TaskSchedule,OccurrenceAction,MarkEdit
+from backend.recurrence_schemas import RoutineCreate,RoutineUpdate,TaskSchedule,OccurrenceAction,OccurrenceReopen,MarkEdit
 from backend.schemas import ScheduledReminderCreate,ReminderUpdate,ReminderRead,CompletedOccurrencePage
 from backend.services.records import RecordConflict,DueConflict
 
@@ -56,6 +56,8 @@ def router(verifier,database):
     def mark_routine(ident:int,data:OccurrenceAction,session=Depends(session)): return run(session,scheduling.mark,'routine',ident,data)
     @routes.post('/items/{ident}/recurrence/occurrences')
     def mark_task(ident:int,data:OccurrenceAction,session=Depends(session)): return run(session,scheduling.mark,'task',ident,data)
+    @routes.post('/items/{ident}/recurrence/marks/{mark_id}/reopen')
+    def reopen_task(ident:int,mark_id:str,data:OccurrenceReopen,session=Depends(session)): return run(session,scheduling.reopen_task,ident,mark_id,data)
     @routes.patch('/routines/{ident}/marks/{mark_id}')
     def edit(ident:int,mark_id:str,data:MarkEdit,session=Depends(session)): return run(session,scheduling.edit_mark,ident,mark_id,data.expected_marked_at,data.marked_at)
     @routes.delete('/routines/{ident}/marks/{mark_id}',status_code=204)

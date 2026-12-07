@@ -33,6 +33,7 @@ export const api = {
   taskRecurrence: (id) => request(`/items/${id}/recurrence`),
   setTaskRecurrence: (id, body) => request(`/items/${id}/recurrence`, { method: 'PUT', body }),
   markTask: (id, body) => request(`/items/${id}/recurrence/occurrences`, { method: 'POST', body }),
+  reopenTaskOccurrence: (id, markId, body) => request(`/items/${id}/recurrence/marks/${encodeURIComponent(markId)}/reopen`, { method: 'POST', body }),
   extractScreenshot: (body, signal) => request(`/screenshot-import/extract?${itemTimezone()}`, { method: 'POST', body, signal }),
   reviewScreenshotBatch: (body, timezone) => request(`/screenshot-import/batches?timezone=${encodeURIComponent(timezone)}`, { method: 'POST', body, credentials: 'include', headers: { 'X-Dehaze-Calendar': '1' } }),
   respondScreenshotBatch: (id, body) => request(`/screenshot-import/batches/${id}/respond`, { method: 'POST', body, credentials: 'include', headers: { 'X-Dehaze-Calendar': '1' } }),

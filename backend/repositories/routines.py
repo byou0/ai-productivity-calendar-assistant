@@ -195,6 +195,29 @@ def mark(kind, ident, data, connection=None):
         return result
 
 
+def reopen_task(ident, mark_id, data, connection=None):
+    with transaction(connection) as conn:
+        row = parent(conn, 'task', ident)
+        mark = conn.execute('SELECT * FROM recurrence_marks WHERE item_id=? AND id=?', (ident, mark_id)).fetchone()
+        if mark is None:
+            raise RecordNotFound('Completed occurrence not found.')
+        if datetime.fromisoformat(mark['marked_at']) != data.expected_marked_at:
+            raise RecordConflict('This occurrence changed. Reload its history before reopening.')
+        if mark['deleted_at']:
+            return dict(mark)  # Exact repeated reopen; never touch another occurrence.
+        if row['revision'] != data.expected_revision:
+            raise RecordConflict('This task changed. Reload before reopening its occurrence.')
+        active = conn.execute('SELECT id FROM recurrence_rules WHERE item_id=? AND valid_until IS NULL', (ident,)).fetchone()
+        if row['completed_at'] or row['archived_at'] or not active or active['id'] != mark['rule_id']:
+            raise RecordConflict('Only an active task occurrence from its current schedule can be reopened.')
+        if mark['status'] != 'completed':
+            raise RecordConflict('Only completed occurrences can be reopened.')
+        stamp = recurrence.now().isoformat()
+        conn.execute('UPDATE recurrence_marks SET deleted_at=? WHERE id=?', (stamp, mark_id))
+        conn.execute('UPDATE items SET revision=?,updated_at=? WHERE id=?', (uuid4().hex, stamp, ident))
+        return dict(conn.execute('SELECT * FROM recurrence_marks WHERE id=?', (mark_id,)).fetchone())
+
+
 def edit_mark(ident, mark_id, expected, value=None):
     with closing(get_connection()) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
