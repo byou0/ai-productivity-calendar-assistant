@@ -37,6 +37,15 @@ test('Vercel automatic public deployment and Git metadata does not block a build
   assert.doesNotThrow(() => validateVercelEnvironment({ ...valid, ...metadata }))
 })
 
+test('Vercel public observability client configuration is allowed by exact name', () => {
+  const config = JSON.stringify({ analytics: { scriptSrc: '/_vercel/insights/script.js',
+    eventEndpoint: '/_vercel/insights/event', viewEndpoint: '/_vercel/insights/view' },
+  speedInsights: { scriptSrc: '/_vercel/speed-insights/script.js', endpoint: '/_vercel/speed-insights/vitals' } })
+  assert.doesNotThrow(() => validateVercelEnvironment({ ...valid, VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG: config }))
+  assert.throws(() => validateVercelEnvironment({ ...valid, VITE_VERCEL_OBSERVABILITY_API_TOKEN: 'PRIVATE_SENTINEL' }),
+    (error) => error.message.includes('VITE_VERCEL_OBSERVABILITY_API_TOKEN') && !error.message.includes('PRIVATE_SENTINEL'))
+})
+
 test('actual Vite loadEnv may introduce its public NODE_ENV marker', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dehaze-vite-env-'))
   const previous = process.env.VITE_USER_NODE_ENV

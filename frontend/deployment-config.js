@@ -13,6 +13,9 @@ const vercelMetadata = [
   'VITE_VERCEL_GIT_PREVIOUS_SHA', 'VITE_VERCEL_GIT_COMMIT_MESSAGE',
   'VITE_VERCEL_GIT_COMMIT_AUTHOR_LOGIN', 'VITE_VERCEL_GIT_COMMIT_AUTHOR_NAME',
   'VITE_VERCEL_GIT_PULL_REQUEST_ID',
+  // Public browser analytics/Speed Insights endpoints supplied by Vercel.
+  // https://vercel.com/docs/analytics/package#dynamic-configuration
+  'VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG',
 ]
 
 function requireRemoteHttps(value, name) {
