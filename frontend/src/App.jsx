@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import { features } from './auth/config.js'
 import { api } from './api/client'
 import Sidebar from './components/Sidebar'
@@ -352,5 +353,6 @@ export default function App({ account = null, onLogout } = {}) {
     </div>
     {creatingTask && <ItemEditor item={{ title: '', description: null, type: 'task', section: 'in_focus', section_mode: 'automatic', priority: 'normal' }} onClose={() => setCreatingTask(false)} onCreate={createTask} />}
     {selected && <ItemEditor key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onRecurrenceSaved={upsert} onDelete={deleteItem} />}
+    <Analytics />
   </div>
 }
