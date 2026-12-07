@@ -1,5 +1,6 @@
 """Sanitized lifespan failures. Uses mocks, never a database or provider."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
@@ -54,6 +55,9 @@ class StartupTests(unittest.TestCase):
             role=MagicMock();role.fetchone.return_value={'rolsuper':False,'rolbypassrls':False}
             rows=MagicMock();rows.__iter__.return_value=iter(applied)
             conn.execute.side_effect=[role,rows]
-            with patch('backend.postgres.migrate.migration_files',return_value=[(Path('0004.sql'),'expected')]):
-                with self.assertRaises(RuntimeValidationError) as failure:check_runtime(pool)
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'0004.sql'
+                path.write_bytes(b'SELECT 1;\n')
+                with patch('backend.postgres.migrate.migration_files',return_value=[(path,'expected')]):
+                    with self.assertRaises(RuntimeValidationError) as failure:check_runtime(pool)
             self.assertEqual(failure.exception.code,code)

@@ -8,6 +8,7 @@ import signal
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.blocking import BlockingScheduler
 from backend.postgres import database, maintenance
+from backend.postgres.startup import diagnostic
 from backend.postgres.notification_worker import tick
 from backend.services.conversation_cleanup import sweep
 
@@ -52,17 +53,27 @@ def main():
     log.propagate = False
     scheduler = None
     old_handlers = {}
+    stage = 'runtime_configuration'
     try:
         with ExitStack() as stack:
             runtime = stack.enter_context(closing(database.make_pool()))
+            stage = 'notification_dispatch_configuration'
             dispatch = stack.enter_context(closing(maintenance.make_pool('NOTIFICATION_MAINTENANCE_DATABASE_URL')))
+            stage = 'cleanup_configuration'
             cleanup = stack.enter_context(closing(maintenance.make_pool('CHAT_MAINTENANCE_DATABASE_URL')))
+            stage = 'runtime_pool_open'
             runtime.open(wait=True)
+            stage = 'runtime_validation'
             database.check_runtime(runtime)
+            stage = 'notification_dispatch_pool_open'
             dispatch.open(wait=True)
+            stage = 'notification_dispatch_validation'
             maintenance.check_identity(dispatch, ('app.claim_notification_work(uuid)',))
+            stage = 'cleanup_pool_open'
             cleanup.open(wait=True)
+            stage = 'cleanup_validation'
             maintenance.check_identity(cleanup)
+            stage = 'scheduler_configuration'
             scheduler = scheduler_for(runtime, dispatch, cleanup)
 
             def stop(signum, frame):
@@ -72,13 +83,16 @@ def main():
             for name in (signal.SIGTERM, signal.SIGINT):
                 old_handlers[name] = signal.signal(name, stop)
             log.info('Background worker ready: separate runtime, notification-dispatch and cleanup identities verified; polling %ss/60s.', notification_poll_interval())
+            stage = 'serving'
             try:
                 scheduler.start()
             finally:
                 if scheduler.running:
                     scheduler.shutdown(wait=True)
-    except Exception:
-        raise RuntimeError('Background worker failed. Verify migrations and all three restricted database connections; details are not logged.') from None
+    except Exception as error:
+        code, sqlstate = diagnostic(error, stage)
+        log.error('Background worker failed: stage=%s code=%s sqlstate=%s', stage, code, sqlstate)
+        raise RuntimeError(f'Background worker failed: stage={stage}, code={code}, sqlstate={sqlstate}. Connection details are not logged.') from None
     finally:
         for name, previous in old_handlers.items():
             signal.signal(name, previous)

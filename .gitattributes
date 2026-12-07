@@ -1,0 +1,2 @@
+# Migration digests are canonical LF; retain deterministic SQL in new checkouts.
+backend/postgres/migrations/*.sql text eol=lf

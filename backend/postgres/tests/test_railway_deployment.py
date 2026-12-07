@@ -7,6 +7,9 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
+from psycopg import OperationalError
+from psycopg.errors import InsufficientPrivilege
+from psycopg_pool import PoolTimeout
 from backend import background_worker as worker
 
 
@@ -106,3 +109,46 @@ class RailwayDeploymentTests(unittest.TestCase):
         scheduler.assert_not_called()
         for pool in pools:
             pool.close.assert_called_once()
+
+    def test_worker_reports_failing_pool_or_validation_stage_without_secrets(self):
+        secret = 'postgresql://user:PRIVATE_PASSWORD@private.invalid/db?token=PRIVATE_TOKEN'
+        cases = [
+            ('runtime_configuration', ValueError(secret), 'invalid_database_configuration'),
+            ('notification_dispatch_configuration', ValueError(secret), 'invalid_database_configuration'),
+            ('cleanup_configuration', ValueError(secret), 'invalid_database_configuration'),
+            ('runtime_pool_open', PoolTimeout(secret), 'pool_timeout'),
+            ('runtime_validation', worker.database.RuntimeValidationError('migration_checksum_mismatch', secret), 'migration_checksum_mismatch'),
+            ('notification_dispatch_pool_open', PoolTimeout(secret), 'pool_timeout'),
+            ('notification_dispatch_validation', RuntimeError(secret), 'maintenance_identity_invalid'),
+            ('cleanup_pool_open', OperationalError(secret), 'database_connection_failed'),
+            ('cleanup_validation', RuntimeError(secret), 'maintenance_identity_invalid'),
+            ('cleanup_validation', InsufficientPrivilege(secret), 'database_permission_denied'),
+            ('scheduler_configuration', ValueError(secret), 'invalid_worker_configuration'),
+        ]
+        for stage, error, code in cases:
+            with self.subTest(stage=stage, code=code):
+                runtime, dispatch, cleanup = MagicMock(), MagicMock(), MagicMock()
+                with patch.object(worker.database, 'make_pool', return_value=runtime) as factory, \
+                     patch.object(worker.maintenance, 'make_pool', side_effect=[dispatch, cleanup]) as maintenance_factory, \
+                     patch.object(worker.database, 'check_runtime') as runtime_check, \
+                     patch.object(worker.maintenance, 'check_identity') as identity_check, \
+                     patch.object(worker, 'scheduler_for') as scheduler:
+                    if stage == 'runtime_configuration': factory.side_effect = error
+                    elif stage == 'notification_dispatch_configuration': maintenance_factory.side_effect = error
+                    elif stage == 'cleanup_configuration': maintenance_factory.side_effect = [dispatch, error]
+                    elif stage == 'runtime_pool_open': runtime.open.side_effect = error
+                    elif stage == 'runtime_validation': runtime_check.side_effect = error
+                    elif stage == 'notification_dispatch_pool_open': dispatch.open.side_effect = error
+                    elif stage == 'notification_dispatch_validation': identity_check.side_effect = error
+                    elif stage == 'cleanup_pool_open': cleanup.open.side_effect = error
+                    elif stage == 'cleanup_validation': identity_check.side_effect = [None, error]
+                    else: scheduler.side_effect = error
+                    with self.assertLogs(worker.log, 'ERROR') as logs, self.assertRaises(RuntimeError) as caught:
+                        worker.main()
+                    output = str(caught.exception) + ' '.join(logs.output)
+                    self.assertIn('stage=' + stage, output)
+                    self.assertIn('code=' + code, output)
+                    self.assertNotIn('PRIVATE', output)
+                    self.assertNotIn('postgresql://', output)
+                    self.assertNotIn('private.invalid', output)
+                    self.assertTrue(caught.exception.__suppress_context__)

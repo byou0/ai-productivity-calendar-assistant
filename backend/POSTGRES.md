@@ -154,6 +154,14 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
    SHA-256 checksums. Repeating the command skips applied migrations; changed
    applied files are rejected. Add another migration instead. Startup validates
    versions/checksums and never creates or upgrades production tables.
+
+   Checksums use canonical LF bytes. Validation also accepts the equivalent
+   historical CRLF digest, because migrations 0001–0005 were applied from mixed
+   Windows/Linux checkouts. Both runner and startup use the same verifier;
+   existing history is never rewritten. Spaces, comments, BOMs and final-newline
+   presence remain significant. `.gitattributes` pins migration SQL to LF for
+   future checkouts. A real content change still requires a new migration.
+
 4. Provision a dedicated runtime login. For example, as an administrator:
 
    ```sql

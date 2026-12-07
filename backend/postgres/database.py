@@ -4,6 +4,7 @@ import os
 from psycopg.rows import dict_row
 from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import ConnectionPool
+from backend.postgres.migration_checksums import matches_checksum
 
 
 class RuntimeValidationError(RuntimeError):
@@ -51,10 +52,10 @@ def check_runtime(pool):
         # Startup validates migrations; it does not run them.
         from backend.postgres.migrate import migration_files
         applied = {row['version']: row['checksum'] for row in conn.execute('SELECT version,checksum FROM app.schema_migrations')}
-        for path, checksum in migration_files():
+        for path, _checksum in migration_files():
             if path.name not in applied:
                 raise RuntimeValidationError('migration_missing', 'Required database migrations are missing. Run the separate migration command.')
-            if applied[path.name] != checksum:
+            if not matches_checksum(path.read_bytes(), applied[path.name]):
                 raise RuntimeValidationError('migration_checksum_mismatch', 'An applied migration checksum differs from this checkout. Do not edit applied migrations.')
         if conn.execute("SELECT has_function_privilege(current_user,'app.cleanup_temporary_conversations()','EXECUTE') AS allowed").fetchone()['allowed']:
             raise RuntimeValidationError('unsafe_cleanup_grant', 'The API role must not execute global conversation cleanup.')

@@ -1,13 +1,13 @@
 """Run explicitly: python -m backend.postgres.migrate (never on API startup)."""
-from hashlib import sha256
 from pathlib import Path
 import psycopg
 from dotenv import load_dotenv
 from backend.postgres.database import connection_url
+from backend.postgres.migration_checksums import canonical_checksum, matches_checksum
 
 
 def migration_files():
-    files = [(path, sha256(path.read_bytes()).hexdigest()) for path in sorted(
+    files = [(path, canonical_checksum(path.read_bytes())) for path in sorted(
         (Path(__file__).parent / 'migrations').glob('[0-9][0-9][0-9][0-9]_*.sql'))]
     if not files:
         raise RuntimeError('Packaged migration SQL files are missing.')
@@ -25,7 +25,7 @@ def migrate(url=None):
                 with conn.transaction():
                     prior = conn.execute('SELECT checksum FROM app.schema_migrations WHERE version=%s', (path.name,)).fetchone()
                     if prior:
-                        if prior[0] != checksum:
+                        if not matches_checksum(path.read_bytes(), prior[0]):
                             raise RuntimeError('Applied migration checksum changed; create a new migration instead.')
                         continue
                     conn.execute(path.read_text(encoding='utf-8'))
