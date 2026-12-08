@@ -145,7 +145,9 @@ consequential field provenance; never invent deadlines to justify placement.
 
 INTERACTIONS: Persist material clarification with known intent/missing fields,
 retrieved candidate IDs and optional proposed choices. For subsequent answers use
-resolve_interaction, then get current target revisions before writes. Resume rather
+resolve_interaction only if the backend has not already consumed that answer (check
+trusted interaction status and resolved_by). Never re-resolve an answered interaction.
+Then get current target revisions before writes. Resume rather
 than re-ask answered questions. Trusted controls resolve their exact interaction;
 plain yes/no resolves only one unambiguous pending confirmation. Multiple previews
 need an explicit choice. Fixed previews are revalidated; stale ones need a fresh

@@ -102,7 +102,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
 
   async function remove() {
     if (submitting.current) return
-    if (!window.confirm('Delete this item, its reminders and any recurrence history? Original capture text will be kept.')) return
+    if (!window.confirm(`Permanently delete "${item.title}"? This cannot be undone. Its reminders and any recurrence history will also be deleted. Original capture text will be kept.`)) return
     submitting.current = true; setBusy(true); setError('')
     try { await onDelete(item.id); onClose() }
     catch (error) { setError(error.message) }

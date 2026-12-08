@@ -114,7 +114,7 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
       const clarification = block.kind !== 'confirmation'
       const pending = block.status === 'pending'
       if (!pending && !clarification) return <details className="chat-interaction-history" key={block.interaction_id}>
-        <summary>{interactionStatusLabel(block)}</summary>
+        <summary>{interactionStatusLabel(block, envelope.blocks)}</summary>
         <div><p>{block.question}</p>{interactionPreview(block)}</div>
       </details>
       const selection = selectedControl?.interactionId === block.interaction_id

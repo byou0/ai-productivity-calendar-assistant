@@ -50,7 +50,8 @@ class Actions:
         payload = row['payload']
         return {'type':'interaction','interaction_id':row['id'],'kind':row['kind'],'status':row['status'],
             'question':row['question'],'controls':payload.get('controls',[]),'known_intent':payload.get('known_intent'),
-            'missing_fields':payload.get('missing_fields',[]),'preview':payload.get('preview',[]),'invalid_items':payload.get('invalid_items',[])}
+            'missing_fields':payload.get('missing_fields',[]),'preview':payload.get('preview',[]),'invalid_items':payload.get('invalid_items',[]),
+            'decision':payload.get('resolution_decision')}
 
     def refresh(self, conn, block, cid):
         if block['type']=='action_result':
@@ -96,7 +97,7 @@ class Actions:
             if previous and previous['status']=='succeeded': return {'ok':True,'recorded':self.block(previous)}
             if state['plan_locked']: return error('plan_locked','Use recorded results; this plan is already finalized.')
             if previous and previous['attempt']==turn['attempt']:
-                if previous['arguments'] != payload: return error('action_key_conflict','An action key identifies one immutable proposal.')
+                if {key:value for key,value in previous['arguments'].items() if name!='update_item' or key!='_target_title'} != payload: return error('action_key_conflict','An action key identifies one immutable proposal.')
                 return {'ok':True,'status':'planned','action_id':previous['id']}
             if name=='update_item':
                 current = items.get(conn,self.user,args.item_id)
@@ -115,8 +116,9 @@ class Actions:
             # Semantic duplicate prevention within this attempt.
             canonical = {key:value for key,value in payload.items() if key!='action_key'}
             for row in self.rows(conn,turn['id']):
-                if row['attempt']==turn['attempt'] and row['operation']==name and {key:value for key,value in row['arguments'].items() if key!='action_key'}==canonical:
+                if row['attempt']==turn['attempt'] and row['operation']==name and {key:value for key,value in row['arguments'].items() if key!='action_key' and (name!='update_item' or key!='_target_title')}==canonical:
                     return {'ok':True,'status':'planned','action_id':row['id']}
+            if name=='update_item': payload['_target_title']=current['title']
             aid = previous['id'] if previous else str(uuid4())
             conn.execute('''INSERT INTO app.agent_actions(id,owner_id,turn_id,action_key,operation,arguments,attempt,status,created_at)
                 VALUES(%s,%s,%s,%s,%s,%s,%s,'planned',%s) ON CONFLICT(owner_id,turn_id,action_key) DO UPDATE SET arguments=excluded.arguments,operation=excluded.operation,attempt=excluded.attempt,status='planned',result=NULL''',
@@ -265,7 +267,10 @@ class Actions:
             if row is None: raise HTTPException(404,'Interaction not found')
             if row['status'] in ('expired','cancelled'): return error('interaction_'+row['status'],'Use a fresh preview; this interaction is no longer pending.')
             if row['status']=='resolved':
-                conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
+                # Re-reading an answered clarification is harmless. Confirmation
+                # replay still seals this turn against reproposing committed writes.
+                if row['kind']=='confirmation':
+                    conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))
                 return {'ok':True,'message':'Already resolved. No operations repeated.','actions':[self.block(record) for record in self.rows(conn,row['turn_id']) if record['status']!='planned']}
             if row['expires_at'] and row['expires_at']<=now():
                 conn.execute("UPDATE app.agent_interactions SET status='expired' WHERE owner_id=%s AND id=%s",(self.user.id,row['id']))
@@ -310,6 +315,7 @@ class Actions:
                     current = items.get(conn,self.user,args.selected_item_id)
                     if payload['candidate_revisions'].get(str(args.selected_item_id))!=current['revision']: return error('stale_revision','The selected candidate changed. Retrieve it again.')
                 payload['answer'] = text
+            payload['resolution_decision']=args.decision
             conn.execute('UPDATE app.agent_interactions SET status=%s,resolved_by=%s,payload=%s WHERE owner_id=%s AND id=%s',('cancelled' if args.decision=='cancel' else 'resolved',turn['id'],Jsonb(payload),self.user.id,row['id']))
             return {'ok':True,'kind':row['kind'],'decision':args.decision,'interaction_id':row['id'],'actions':self.blocks(conn,turn)}
 
