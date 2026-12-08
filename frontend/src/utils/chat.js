@@ -92,3 +92,13 @@ export function bindChatState() {
 export function captureHasEnded(error) {
   return error?.code === 'conversation_expired' || error?.status === 404
 }
+
+// A scheduling hint only. Always re-read the server before clearing a session:
+// another tab may have renewed or promoted it, and the local clock may be ahead.
+export function captureExpiryDelay(conversation, now = Date.now()) {
+  if (!conversation?.is_temporary) return null
+  const activity = Date.parse(conversation.last_user_activity_at || conversation.created_at)
+  if (!Number.isFinite(activity)) return null
+  const remaining = activity + 24 * 60 * 60 * 1000 - now
+  return remaining > 0 ? Math.min(remaining, 2147483647) : 60000
+}

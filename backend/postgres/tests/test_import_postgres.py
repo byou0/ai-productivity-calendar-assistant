@@ -76,6 +76,45 @@ class ImportPostgresTests(unittest.TestCase):
         self.apply(manifest)
         with self.assertRaises(importer.ImportRefused):self.apply(manifest)
 
+    def test_owner_can_delete_imported_conversation_without_deleting_workspace(self):
+        self.apply()
+        with owned_transaction(self.pool,self.a) as conn:
+            cid=str(conn.execute('SELECT id FROM app.conversations WHERE owner_id=%s',
+                (self.a.id,)).fetchone()['id'])
+            message_id=str(conn.execute("SELECT id FROM app.chat_messages WHERE owner_id=%s AND role='user'",
+                (self.a.id,)).fetchone()['id'])
+            tables=('items','captures','routines','recurrence_rules','recurrence_marks','reminders',
+                'calendar_accounts','workspace_imports','workspace_import_mappings','workspace_import_archive')
+            before={table:conn.execute(f'SELECT count(*) AS n FROM app.{table} WHERE owner_id=%s',
+                (self.a.id,)).fetchone()['n'] for table in tables}
+        url='/chat/conversations/'+cid
+        self.assertEqual(self.client.delete(url).status_code,401)
+        self.assertEqual(self.client.delete(url,headers=self.headers_b).status_code,404)
+        self.assertEqual(self.client.get(url,headers=self.headers_a).status_code,200)
+        # Read-only history cannot be continued or promoted before deletion.
+        for suffix,body in [('/messages',{'client_message_id':str(uuid4()),'text':'Change history','timezone':'UTC'}),
+                            ('/promote',{})]:
+            response=self.client.post(url+suffix,headers=self.headers_a,json=body)
+            self.assertEqual(response.status_code,409,response.text)
+            self.assertEqual(response.json()['detail']['code'],'conversation_archived')
+        # PostgreSQL has no message-edit endpoint; imported messages remain unchanged.
+        response=self.client.patch(url+'/messages/'+message_id,headers=self.headers_a,json={'text':'Edited'})
+        self.assertEqual(response.status_code,503,response.text)
+        self.assertEqual(response.json()['detail']['code'],'repository_not_migrated')
+        self.assertEqual(self.client.get(url,headers=self.headers_a).json()['messages'][0]['text'],'Historical user')
+        response=self.client.delete(url,headers=self.headers_a)
+        self.assertEqual(response.status_code,204,response.text)
+        self.assertEqual(self.client.get(url,headers=self.headers_a).status_code,404)
+        self.assertEqual(self.client.delete(url,headers=self.headers_a).status_code,404)
+        with owned_transaction(self.pool,self.a) as conn:
+            for table in ('conversations','chat_messages','chat_turns','chat_tool_executions',
+                          'agent_actions','agent_interactions','agent_undo_requests','chat_retry_requests'):
+                self.assertEqual(conn.execute(f'SELECT count(*) AS n FROM app.{table} WHERE owner_id=%s',
+                    (self.a.id,)).fetchone()['n'],0,table)
+            for table,count in before.items():
+                self.assertEqual(conn.execute(f'SELECT count(*) AS n FROM app.{table} WHERE owner_id=%s',
+                    (self.a.id,)).fetchone()['n'],count,table)
+
     def test_failed_import_rolls_back_everything(self):
         original=importer.insert
         def fail(conn,table,fields):

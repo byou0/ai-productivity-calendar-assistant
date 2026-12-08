@@ -83,6 +83,12 @@ class LifecycleChecks:
         with owned_transaction(self.pool,self.a) as conn:
             self.assertIsNone(conn.execute('SELECT history_deleted_at FROM app.conversations WHERE owner_id=%s AND id=%s',(self.a.id,cid)).fetchone()['history_deleted_at'])
             store.fenced(conn,turn)
+        visible=self.client.get(f'/chat/conversations/{cid}',headers=self.headers_a)
+        self.assertEqual(visible.status_code,200,visible.text)
+        self.assertEqual(visible.json()['messages'][-1]['status'],'processing')
+        self.assertEqual(self.client.get(f'/chat/conversations/{cid}',headers=self.headers_b).status_code,404)
+        rejected=self.client.post(f'/chat/conversations/{cid}/messages',headers=self.headers_a,json={'client_message_id':str(uuid4()),'text':'Cannot renew expired capture'})
+        self.assertEqual(rejected.status_code,409,rejected.text)
         fresh=self.conversation(temporary=True)
         with ThreadPoolExecutor(max_workers=2) as executor:
             promotion=executor.submit(store.promote,fresh)

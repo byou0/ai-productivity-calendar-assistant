@@ -167,7 +167,7 @@ AI Quick Capture has its own selection, independent of the full Chat selection a
 URL hash. A temporary conversation is created only on first send. Follow-up input
 continues that conversation, including multiple items, clarification and confirmation.
 Task creation does not reset it. Switching modes, collapsing the panel or navigating
-away retains the session; reopening restores saved messages, drafts and pending work.
+away retains a still-valid session; reopening restores saved messages, drafts and pending work.
 Both Chat surfaces use the same composer, transport, response blocks and agent tools.
 
 Temporary conversations do not appear in full Chat history. Continue in AI Chat
@@ -176,12 +176,16 @@ draft/outbox and action history. Promotion failure keeps the capture for retry;
 successful promotion clears the Quick Capture reference so its next send starts
 fresh. Existing full Chat selection changes only for this explicit handoff.
 
-New capture resets the active selection without deleting the prior conversation
-or saved items. It is blocked during an in-flight/unconfirmed submission; unanswered
+New capture retires the previous temporary conversation while preserving saved
+workspace items. It is blocked during an in-flight/unconfirmed submission; unanswered
 clarifications/confirmations and unsent drafts require confirmation before switching.
-The backend currently retains older unpromoted captures without automatic expiry;
-they are not offered in normal permanent history. Promote captures you want to keep
-working with there before starting another. Local session references/drafts depend
+Temporary captures expire after 24 hours since the last accepted user message or
+replacement edit. Quick Capture checks on opening, returning to the app, and at the
+expected expiration time. Only a server-confirmed expired/missing capture is cleared;
+unsent composer text is kept for a fresh capture, with a brief notice. Active accepted
+processing remains visible until it settles. Offline errors do not discard a capture,
+and these checks never send messages or extend its lifetime. Promote captures you
+want to keep in permanent history. Local session references/drafts depend
 on browser storage, with in-tab fallback when storage is blocked.
 
 Full Chat and AI Quick Capture use Enter to send and Shift+Enter for a newline.

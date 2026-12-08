@@ -95,7 +95,7 @@ class Conversations:
 
     def detail(self, cid):
         with self.transaction() as conn:
-            row = self.conversation(conn,cid,True,allow_archive=True)
+            row = self.conversation(conn,cid,True,allow_processing=True,allow_archive=True)
             archived = bool(row.get('archived_import_id'))
             if not archived: self.expire(conn,cid)
             return {**plain(row),'messages':self.messages(conn,cid,archived=archived)}
@@ -184,7 +184,7 @@ class Conversations:
 
     def delete(self, cid):
         with self.transaction() as conn:
-            self.conversation(conn,cid,True)
+            self.conversation(conn,cid,True,allow_archive=True)
             self.expire(conn,cid)
             if conn.execute("SELECT 1 FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s AND status='processing'",(self.user.id,str(cid))).fetchone():
                 conflict('conversation_busy','Wait for processing before deleting this conversation.')
