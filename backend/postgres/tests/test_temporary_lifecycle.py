@@ -99,9 +99,14 @@ class TemporaryLifecycleTests(TestCase):
         with closing(database.get_connection()) as c, c:
             c.execute('UPDATE chat_turns SET lease_expires_at=? WHERE id=?', ((self.clock+timedelta(minutes=1)).isoformat(),turn['id']))
         self.assertEqual(repo.cleanup_temporary(), 0)
-        with closing(database.get_connection()) as c, c: actions.current_turn(c, turn)
+        # Read-only restoration can observe an accepted, still-leased turn.
+        self.assertEqual(repo.get_conversation(self.cid)['messages'][-1]['status'], 'processing')
+        with self.assertRaises(repo.ChatConflict): repo.claim_submission(self.cid, self.message())
+        with patch.object(actions, 'now', side_effect=lambda: self.clock.isoformat()):
+            with closing(database.get_connection()) as c, c: actions.current_turn(c, turn)
         with self.assertRaises(repo.ChatConflict): repo.retire_conversation(self.cid)
         self.finish(turn)
+        with self.assertRaises(repo.ChatConflict): repo.get_conversation(self.cid)
         self.assertEqual(repo.cleanup_temporary(), 1)
 
     def test_historical_rows_never_automatically_purged(self):

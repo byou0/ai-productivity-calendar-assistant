@@ -95,7 +95,7 @@ class Conversations:
 
     def detail(self, cid):
         with self.transaction() as conn:
-            row = self.conversation(conn,cid,True,allow_archive=True)
+            row = self.conversation(conn,cid,True,allow_processing=True,allow_archive=True)
             archived = bool(row.get('archived_import_id'))
             if not archived: self.expire(conn,cid)
             return {**plain(row),'messages':self.messages(conn,cid,archived=archived)}
@@ -176,15 +176,15 @@ class Conversations:
             history = [{'role':row['role'],'content':row['text']} for row in reversed(rows) if row['text']]
             traces = conn.execute('''SELECT e.* FROM app.chat_tool_executions e JOIN app.chat_turns t ON t.id=e.turn_id AND t.owner_id=e.owner_id
                 WHERE e.owner_id=%s AND t.conversation_id=%s ORDER BY e.sequence DESC LIMIT 12''',(self.user.id,turn['conversation_id'])).fetchall()
-            state = conn.execute("SELECT id,kind,status,question,payload FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s ORDER BY created_at DESC LIMIT 10",(self.user.id,turn['conversation_id'])).fetchall()
+            state = conn.execute("SELECT id,kind,status,question,payload,resolved_by FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s ORDER BY created_at DESC LIMIT 10",(self.user.id,turn['conversation_id'])).fetchall()
             actions = conn.execute('''SELECT a.id,a.operation,a.status,a.result,a.undo_at FROM app.agent_actions a JOIN app.chat_turns t ON t.owner_id=a.owner_id AND t.id=a.turn_id
                 WHERE a.owner_id=%s AND t.conversation_id=%s AND a.status<>'planned' ORDER BY a.sequence''',(self.user.id,turn['conversation_id'])).fetchall()
-            history.append({'role':'developer','content':'Trusted saved state. Only the last 12 tool snapshots are included; retrieve current state for older references. Persisted action results below are authoritative. '+json.dumps(plain({'pending':state,'recent_tools':traces,'actions':actions}),default=str)})
+            history.append({'role':'developer','content':'Trusted saved state. Interactions resolved_by the current turn were already consumed by the backend; do not resolve them again. Only the last 12 tool snapshots are included; retrieve current state for older references. Persisted action results below are authoritative. '+json.dumps(plain({'current_turn_id':turn['id'],'pending':[row for row in state if row['status']=='pending'],'interaction_history':[row for row in state if row['status']!='pending'],'recent_tools':traces,'actions':actions}),default=str)})
             return history
 
     def delete(self, cid):
         with self.transaction() as conn:
-            self.conversation(conn,cid,True)
+            self.conversation(conn,cid,True,allow_archive=True)
             self.expire(conn,cid)
             if conn.execute("SELECT 1 FROM app.chat_turns WHERE owner_id=%s AND conversation_id=%s AND status='processing'",(self.user.id,str(cid))).fetchone():
                 conflict('conversation_busy','Wait for processing before deleting this conversation.')

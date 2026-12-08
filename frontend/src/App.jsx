@@ -9,6 +9,7 @@ import RoutinesPreview from './components/RoutinesPreview'
 import { markPayload, reopenCompletedOccurrence } from './utils/recurrence'
 import QuickCapturePanel from './components/QuickCapturePanel'
 import ItemList from './components/ItemList'
+import ArchiveList from './components/ArchiveList'
 import ClearedList from './components/ClearedList'
 import ItemEditor from './components/ItemEditor'
 import NotificationCenter from './components/NotificationCenter'
@@ -278,13 +279,21 @@ export default function App({ account = null, onLogout } = {}) {
     }
   }
 
-  async function deleteItem(id) {
-    setNotice(null)
-    await api.deleteItem(id, items.find((item) => item.id === id)?.revision)
-    itemChanges.current += 1
-    setItems((current) => current.filter((item) => item.id !== id))
-    setRetainedCompletions((current) => { const next = { ...current }; delete next[id]; return next })
-    setNotice({ message: 'Item deleted. Any original capture has been kept.' })
+  async function deleteItem(id, revision = items.find((item) => item.id === id)?.revision, quiet = false) {
+    if (processingItems.current.has(id)) throw new Error('This item is already being updated. Wait before trying again.')
+    processingItems.current.add(id)
+    setBusyIds((current) => new Set(current).add(id))
+    try {
+      setNotice(null)
+      await api.deleteItem(id, revision)
+      itemChanges.current += 1
+      setItems((current) => current.filter((item) => item.id !== id))
+      setRetainedCompletions((current) => { const next = { ...current }; delete next[id]; return next })
+      if (!quiet) setNotice({ message: 'Item deleted. Any original capture has been kept.' })
+    } finally {
+      processingItems.current.delete(id)
+      setBusyIds((current) => { const next = new Set(current); next.delete(id); return next })
+    }
   }
 
   const active = items.filter((item) => !item.archived_at)
@@ -368,7 +377,7 @@ export default function App({ account = null, onLogout } = {}) {
                 }
               }}>{label}</button>)}</div>{renderTypeFilter()}{taskFilter === 'cleared' ? clearedView : <ItemList {...listProps} title={taskFilter === 'all' ? 'Active items' : sections[taskFilter]} subtitle="Move things as your priorities change." items={taskItems} showSection emptyText={query ? 'No matching items.' : 'No items in this view yet.'} />}</div>}
           {page === 'section' && <div className="list-page">{renderTypeFilter()}{taskFilter === 'cleared' ? clearedView : <ItemList {...listProps} title={sections[taskFilter] || 'Items'} subtitle="Tasks and notes in this section." items={sectionItems} showSection emptyText={query ? 'No matching items.' : 'No items in this section yet.'} />}</div>}
-          {page === 'archive' && <div className="list-page"><ItemList {...listProps} title="Your archive" subtitle="Open an item and uncheck Keep in Archive to restore it." icon="archive" items={archive} showSection emptyText={query ? 'No matching archived items.' : 'Useful notes and past intentions can live here.'} /></div>}
+          {page === 'archive' && <div className="list-page"><ArchiveList items={archive} query={query} onSelect={openItem} busyIds={busyIds} onRestore={(item) => saveEditor(item.id, { archived: false, expected_revision: item.revision })} onDelete={(item) => deleteItem(item.id, item.revision, true)} /></div>}
         </>}
         </div>
         {page === 'calendar' && <CalendarPage initialDay={day} initialTarget={calendarTarget} onTargetHandled={setCalendarTarget} />}

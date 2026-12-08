@@ -120,6 +120,7 @@ class InteractionBlock(ChatModel):
     missing_fields: list[str] = []
     preview: list[dict] = []
     invalid_items: list[dict] = []
+    decision: Literal['confirm', 'cancel', 'answer'] | None = None
 
 
 class AssistantTurn(ChatModel):

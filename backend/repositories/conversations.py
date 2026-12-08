@@ -167,7 +167,7 @@ MESSAGE_SELECT = """SELECT m.id, m.turn_id, m.role, m.text, m.envelope, m.create
 def get_conversation(conversation_id):
     with closing(get_connection()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
-        conversation = require_conversation(connection, conversation_id)
+        conversation = require_conversation(connection, conversation_id, allow_processing=True)
         expire_turns(connection, conversation_id)
         recover_responses(connection, conversation_id)
         conversation["messages"] = [message_record(row, connection) for row in connection.execute(

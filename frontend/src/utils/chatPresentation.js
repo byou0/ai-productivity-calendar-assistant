@@ -39,8 +39,15 @@ export function conversationForDisplay(messages) {
   }).filter((message) => message.role !== 'assistant' || message.status !== 'succeeded' || !message.envelope || message.envelope.blocks.length)
 }
 
-export function interactionStatusLabel(block) {
+export function interactionStatusLabel(block, blocks = []) {
   const kind = block.kind === 'confirmation' ? 'Confirmation' : 'Clarification'
+  if (block.kind === 'confirmation' && block.status === 'resolved' && block.decision === 'confirm') {
+    const ids = new Set((block.preview || []).map((action) => action.action_id))
+    const outcomes = blocks.filter((action) => action.type === 'action_result' && ids.has(action.action_id))
+    if (outcomes.some((action) => action.status === 'failed')) return 'Approved — execution failed'
+    if (ids.size && outcomes.length === ids.size && outcomes.every((action) => action.status === 'succeeded' && !action.undone)) return 'Approved — actions completed'
+    return 'Confirmation approved'
+  }
   if (block.status === 'resolved') return `${kind} ${block.kind === 'confirmation' ? 'resolved' : 'answered'}`
   return `${kind} ${block.status}`
 }

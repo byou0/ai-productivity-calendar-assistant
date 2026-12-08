@@ -1,7 +1,7 @@
 import { features } from '../auth/config.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { beginQuickCapture, captureHasEnded, canAnswerInteraction, chatIdFromHash, creationKey, draftKey, ensureQuickCapture, hasPendingInteraction, initialConversation, promoteQuickCapture, bindChatState,
+import { beginQuickCapture, captureHasEnded, captureExpiryDelay, canAnswerInteraction, chatIdFromHash, creationKey, draftKey, ensureQuickCapture, hasPendingInteraction, initialConversation, promoteQuickCapture, bindChatState,
   selectionKey, shouldSubmitChatKey, submissionWasAccepted } from '../utils/chat'
 import Icon from './Icon'
 import ResponseBlocks from './ResponseBlocks'
@@ -20,6 +20,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
   const [loading, setLoading] = useState(Boolean(selected))
   const [historyError, setHistoryError] = useState('')
   const [error, setError] = useState('')
+  const [captureNotice, setCaptureNotice] = useState('')
   const [draft, setDraft] = useState(() => readChatState(draftKey(selected, compact), ''))
   const [outbox, setOutbox] = useState(() => readChatState(`outbox.${selected}`))
   const [workingId, setWorkingId] = useState(null)
@@ -49,30 +50,34 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
   const canCompose = !editing && (selected ? detail?.id === selected : compact)
   const composerId = compact ? 'quick-capture-message' : 'chat-message'
 
-  const selectConversation = useCallback((id, navigate = true) => {
+  const selectConversation = useCallback((id, navigate = true, persist = true) => {
     if (!chatStorage.active()) return
     selectedRef.current = id
     setSelected(id); setDetail(null); setLoading(Boolean(id)); setError('')
+    setCaptureNotice('')
     setDraft(readChatState(draftKey(id, compact), ''))
     setOutbox(readChatState(`outbox.${id}`))
     setEditing(readChatState(`edit.${id}`))
-    writeChatState(selectedKey, id)
+    if (persist) writeChatState(selectedKey, id)
     if (navigate && !compact) window.location.hash = id ? `chat/${id}` : 'chat'
   }, [compact, selectedKey, chatStorage, readChatState, writeChatState, setDraft, setOutbox, setSelected, setDetail, setLoading, setError, setEditing])
 
   const clearExpiredCapture = useCallback((failure, id) => {
     if (!compact || !captureHasEnded(failure) || selectedRef.current !== id) return false
     // Preserve unsent draft text, but never carry a stale interaction/outbox forward.
-    const unsent = readChatState(draftKey(id, true), '')
+    const unsent = readChatState(draftKey(id, true), '') || readChatState(`edit.${id}`)?.text || ''
     if (unsent) writeChatState(draftKey(null, true), unsent)
     writeChatState(`outbox.${id}`, null)
     writeChatState(`edit.${id}`, null)
-    writeChatState(creatingKey, null)
-    selectConversation(null, false)
+    if (readChatState(creatingKey) === id) writeChatState(creatingKey, null)
+    selectConversation(null, false, readChatState(selectedKey) === id)
     setSubmittedControl(null)
-    setError('This capture has ended. Your saved items are kept; you can start a new capture.')
+    setError('')
+    setCaptureNotice(failure.code === 'conversation_expired'
+      ? 'Your previous capture expired. Saved items are still available.'
+      : 'Your previous capture is no longer available. Saved items are still available.')
     return true
-  }, [compact, creatingKey, readChatState, writeChatState, selectConversation])
+  }, [compact, creatingKey, selectedKey, readChatState, writeChatState, selectConversation])
 
   useEffect(() => {
     if (compact) return
@@ -104,7 +109,12 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
     if (!active || !selected || creating) return
     const controller = new AbortController()
     let timer
+    let expiryTimer
+    let checking = false
     async function restore() {
+      if (controller.signal.aborted || checking) return
+      checking = true
+      window.clearTimeout(timer); window.clearTimeout(expiryTimer)
       try {
         const current = await api.conversation(selected, controller.signal)
         if (controller.signal.aborted || selectedRef.current !== selected) return
@@ -118,18 +128,37 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
           }
         }
         if (current.messages.at(-1)?.status === 'processing' || workingId === selected) timer = window.setTimeout(restore, 2500)
+        else if (compact) {
+          const delay = captureExpiryDelay(current)
+          if (delay !== null) expiryTimer = window.setTimeout(restore, delay)
+        }
       } catch (error) {
         if (controller.signal.aborted || selectedRef.current !== selected) return
+        // A check racing a local mutation cannot discard its in-flight state.
+        // The mutation's completion/refresh will revalidate once it has settled.
+        if (compact && captureHasEnded(error) && (inFlight.current || creatingRef.current || promotingRef.current || deletingRef.current)) {
+          timer = window.setTimeout(restore, 2500)
+          return
+        }
         if (clearExpiredCapture(error, selected)) return
         if (error.name !== 'AbortError') {
           setError(error.message); setLoading(false)
-          if (workingId === selected) timer = window.setTimeout(restore, 4000)
+          if (workingId === selected || compact) timer = window.setTimeout(restore, workingId === selected ? 4000 : 60000)
         }
-      }
+      } finally { checking = false }
+    }
+    const checkWhenVisible = () => { if (!document.hidden) restore() }
+    if (compact) {
+      window.addEventListener('focus', checkWhenVisible)
+      document.addEventListener('visibilitychange', checkWhenVisible)
     }
     restore()
-    return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [active, selected, refresh, workingId, creating, readChatState, writeChatState, clearExpiredCapture])
+    return () => {
+      controller.abort(); window.clearTimeout(timer); window.clearTimeout(expiryTimer)
+      window.removeEventListener('focus', checkWhenVisible)
+      document.removeEventListener('visibilitychange', checkWhenVisible)
+    }
+  }, [active, selected, refresh, workingId, creating, compact, readChatState, writeChatState, clearExpiredCapture])
 
   const messageCount = detail?.messages.length
   const lastMessageStatus = detail?.messages.at(-1)?.status
@@ -296,6 +325,7 @@ export default function ChatPage({ active, compact = false, onDataChanged, onEdi
         </div>
       </div>}
       {!compact && <header className="chat-thread-header"><div><h2>{detail?.id === selected ? detail.title : 'AI Chat'}</h2><p>Work with your tasks, notes, reminders, and connected Google Calendar.</p></div>{selected ? <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : <Icon name="chat" size={21} />}</header>}
+      {compact && captureNotice && <p className="field-hint" role="status">{captureNotice}</p>}
       <div className="chat-messages" aria-label="Conversation messages" aria-busy={loading && Boolean(selected)}>
         {!selected && !compact && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p><button className="button primary" onClick={newConversation} disabled={creating}>Start a conversation</button></div>}
         {selected && loading && !detail && <p className="field-hint" role="status">Restoring conversation…</p>}
