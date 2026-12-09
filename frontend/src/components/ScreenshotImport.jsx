@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api, calendarApi } from '../api/client'
 import { browserZone, localCandidates } from '../utils/calendar'
 import { suggestionDraft, creationProposals, draftIssue, allDayForm, restoreDraft, releaseDraft, mergeBatch, projectRows, screenshotSummary } from '../utils/screenshotImport'
 import { screenshotSession } from '../utils/screenshotSession'
+import { screenshotFileIssue } from '../utils/screenshotFile'
 import RecurrenceFields from './RecurrenceFields'
 import ResponseBlocks from './ResponseBlocks'
 import CalendarEventEditor from './CalendarEventEditor'
@@ -24,6 +25,7 @@ function readImage(file) {
 }
 
 export default function ScreenshotImport({ onDataChanged, onEditResource }) {
+  const pickerId = useId()
   const [session] = useState(() => screenshotSession())
   const [rows, setRows] = useState(() => restore(session))
   const rowsRef = useRef(rows)
@@ -45,6 +47,7 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
   const [calendarAttempt, setCalendarAttempt] = useState(0)
   const lock = useRef(false)
   const controller = useRef(null)
+  const filePicker = useRef(null)
   useEffect(() => () => controller.current?.abort(), [])
   const expandedKind = rows.find((row) => row.id === expanded)?.kind
   useEffect(() => {
@@ -78,6 +81,17 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
   function changed(calendarChanged = false) {
     try { onDataChanged?.({ calendarChanged }) } catch { setError('Saved successfully. Refresh the workspace to see the result.') }
   }
+  function chooseFile(next) {
+    if (busy || saving !== null || frozen) return
+    const issue = screenshotFileIssue(next)
+    if (issue) { setError(issue); return }
+    setFile(next); setError('')
+  }
+  function receiveImage(event) {
+    const next = (event.clipboardData || event.dataTransfer)?.files?.[0]
+    if (!next) return
+    event.preventDefault(); chooseFile(next)
+  }
   async function extract(e) {
     e.preventDefault()
     if (lock.current || !file) return
@@ -87,15 +101,16 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
     const abort = new AbortController(); controller.current = abort
     const timeout = setTimeout(() => abort.abort(), 75000)
     try {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error('Choose a PNG, JPEG, or WebP image under 5 MB.')
+      const issue = screenshotFileIssue(file)
+      if (issue) throw new Error(issue)
       const data = await readImage(file)
       session.assertActive()
       if (abort.signal.aborted) throw new Error('Image reading timed out. Try a smaller screenshot.')
-      setPreview(data)
       const result = await api.extractScreenshot({ image_base64: data.split(',')[1], context }, abort.signal)
       if (abort.signal.aborted) return
       const timeFormat = result.time_format === '24h' ? '24h' : '12h'
       store(result.suggestions.map(suggestionDraft), false, timeFormat); setClock(timeFormat)
+      setPreview(data)
       setWarnings(result.warnings); setExtracted(true)
     } catch (failure) { setError(failure.name === 'AbortError' ? 'Extraction timed out. Nothing was saved; try a smaller crop.' : failure.message) }
     finally { clearTimeout(timeout); lock.current = false; setBusy(false) }
@@ -196,6 +211,12 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
       : row.status === 'skipped' ? { ...releaseDraft(row), selected: false } : row))
     rememberBatch(null)
   }
+  function startNewImport() {
+    if (busy || saving !== null || pendingReview || uncertainReply || unfinishedResults || batchState?.result?.status === 'processing') return
+    if (rowsRef.current.length && !window.confirm('Start a new import? Unsaved suggestions and this review will be replaced. Items already created stay in your workspace and Calendar.')) return
+    store([]); rememberBatch(null); setFile(null); setPreview(''); setWarnings([]); setExtracted(false); setError(''); setExpanded(null)
+    if (filePicker.current) { filePicker.current.value=''; filePicker.current.focus() }
+  }
   async function revise() {
     const cancel = pendingReview?.controls.find((control) => control.kind === 'cancel')
     if (!cancel) return
@@ -226,14 +247,14 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
     finally { lock.current = false; setSaving(null) }
   }
   const legacyRow = rows.find((row) => row.id === legacyEditor)
-  return <section className="screenshot-import" aria-label="Screenshot import" aria-busy={busy}>
+  return <section className="screenshot-import" aria-label="Screenshot import" aria-busy={busy} onPaste={receiveImage} onDrop={receiveImage} onDragOver={(event) => event.preventDefault()}>
     <h3>Import a screenshot</h3>
     <p>Read a schedule, assignment list, or event flyer. Select and review items together before saving.</p>
     <form onSubmit={extract} className="editor-fields">
       <fieldset className="plain-fieldset editor-fields" disabled={busy || saving !== null || frozen}>
-        <label>Screenshot<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => { setFile(e.target.files?.[0] || null); setError(''); setPreview('') }} required /></label>
+        <div className="screenshot-picker"><input id={pickerId} ref={filePicker} className="sr-only" tabIndex={-1} aria-label="Screenshot file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { if (event.target.files?.[0]) chooseFile(event.target.files[0]) }} /><button type="button" className="button secondary" aria-controls={pickerId} aria-describedby={`${pickerId}-help`} onClick={() => filePicker.current?.click()}>Choose screenshot</button><span className="screenshot-file-name">{file ? file.name : 'or drop or paste an image here'}</span><p id={`${pickerId}-help`} className="field-hint">PNG, JPEG, or WebP, up to 5 MB.</p></div>
         <label>Context (optional)<input maxLength={2000} value={context} onChange={(e) => setContext(e.target.value)} placeholder="For example: Spring semester 2027" /></label>
-        <p className="muted">PNG, JPEG, or WebP, up to 5 MB. Clicking Extract details sends this image to OpenAI for processing.</p>
+        <p className="field-hint">Extract details sends the selected image to OpenAI for processing. Nothing is saved until you confirm the extracted items.</p>
         <button type="submit" className="button secondary" disabled={!file}>{busy ? 'Reading screenshot…' : 'Extract details'}</button>
       </fieldset>
     </form>
@@ -258,7 +279,7 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
         onEdit={onEditResource ? editResource : undefined} />)}</div>
       {!frozen && <div className="screenshot-review-bar"><span>{included.length} selected</span>
         <button type="button" className="button primary" disabled={busy || saving !== null || !included.length || invalidIncluded}
-          onClick={() => reviewRows(included)}>{saving === 'batch' ? 'Preparing review...' : `Review selected items (${included.length})`}</button>
+          onClick={() => reviewRows(included)}>{saving === 'batch' ? 'Preparing review...' : `Continue to confirmation (${included.length})`}</button>
         {invalidIncluded && <p className="inline-error">Correct or deselect selected items that need attention.</p>}
       </div>}
     </>}
@@ -272,10 +293,11 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
         <button type="button" className="button secondary" disabled={saving !== null} onClick={() => respond(null, null)}>Check saved confirmation</button></>}
       {batchState.result?.status === 'processing' && !batchState.reply && <button type="button" className="button secondary" disabled={saving !== null} onClick={() => reviewRows(included)}>Check saved review</button>}
       {pendingReview && !batchHasSaved && !uncertainReply && <button type="button" className="text-button" disabled={saving !== null} onClick={revise}>Cancel review and edit selection</button>}
-      {!pendingReview && batchState.result && <button type="button" className="text-button"
+      {!pendingReview && batchState.result && <div className="screenshot-result-actions"><button type="button" className="button secondary"
         disabled={saving !== null || unfinishedResults || Boolean(uncertainReply) || batchState.result.status === 'processing'}
-        onClick={returnToDrafts}>{displayedRows.some((row) => row.status !== 'saved') ? 'Review remaining items' : 'Finish review'}</button>}
+        onClick={returnToDrafts}>{displayedRows.some((row) => row.status !== 'saved') ? 'Review remaining items' : 'Finish review'}</button><button type="button" className="button secondary" disabled={busy || saving !== null || Boolean(uncertainReply) || unfinishedResults || batchState.result.status === 'processing'} onClick={startNewImport}>Start new import</button></div>}
     </section>}
+    {rows.length > 0 && !batchState?.result && <button type="button" className="button secondary" disabled={busy || saving !== null || Boolean(pendingReview) || Boolean(uncertainReply) || unfinishedResults || batchState?.result?.status === 'processing'} onClick={startNewImport}>Start new import</button>}
     {legacyRow?.eventContext && <CalendarEventEditor {...legacyRow.eventContext} event={null} initialForm={legacyRow.eventForm} pending={legacyRow.pending}
       onPending={(pending) => update(legacyRow.id, { pending }, Boolean(pending))} onClose={() => setLegacyEditor(null)}
       onSaved={(event) => { update(legacyRow.id, { status: 'saved', pending: null, savedId: event.id }); setLegacyEditor(null); changed(true) }}

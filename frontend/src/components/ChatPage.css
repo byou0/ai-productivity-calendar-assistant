@@ -107,6 +107,11 @@
 .action-status { font-size: 11px; font-weight: 500; color: var(--secondary-ink); }
 .chat-action-details { color: var(--secondary-ink); margin-top: 4px; overflow-wrap: anywhere; }
 .action-controls { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.chat-action .action-controls .text-button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
+.chat-action .action-controls .text-button:hover:not(:disabled) { border-color: var(--focus-ring); background: var(--interaction-hover); }
+.chat-conversation-menu { position: relative; flex-shrink: 0; }
+.chat-conversation-menu summary { cursor: pointer; padding: 8px; color: var(--secondary-ink); border-radius: 6px; }
+.chat-conversation-menu[open] button { display: block; margin-top: 6px; }
 .chat-action[data-state="failed"] { border-left-color: var(--warning); background: var(--warning-surface); }
 .chat-action[data-state="failed"] .action-status { color: var(--warning); }
 .chat-action[data-state="undone"], .chat-action[data-state="cancelled"] { border-left-color: var(--line); }

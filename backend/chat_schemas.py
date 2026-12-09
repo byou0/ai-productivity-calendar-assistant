@@ -97,6 +97,7 @@ class ActionResultBlock(ChatModel):
     source_turn_id: str | None = None
     operation: str
     status: Literal['succeeded', 'failed', 'pending_confirmation', 'cancelled', 'processing']
+    outcome: Literal['skipped', 'uncertain'] | None = None
     summary: str
     resource_kind: Literal['item', 'reminder', 'calendar_event', 'routine']
     resource_id: int | str | None = None

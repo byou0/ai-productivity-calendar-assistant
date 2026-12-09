@@ -155,9 +155,13 @@ def rules(pool,user,kind=None,ident=None,calendar_id=None,offset=0):
             if row['source_kind']!='calendar_event':
                 state=source(conn,user,row)
                 if state: value.update(title=state['title'],effective_timezone=state['timezone'])
+                upcoming=min((at for _,at in state['candidates'] if at>=now()),default=None) if state and row['enabled'] else None
+                value['next_scheduled_at']=upcoming.isoformat() if upcoming else None
             else:
                 notification=conn.execute('SELECT title FROM app.notifications WHERE owner_id=%s AND rule_id=%s ORDER BY created_at DESC LIMIT 1',(user.id,row['id'])).fetchone()
                 if notification: value['title']=notification['title']
+                scheduled=conn.execute("SELECT min(scheduled_at) AS at FROM app.notifications WHERE owner_id=%s AND rule_id=%s AND rule_revision=%s AND status='scheduled' AND dismissed_at IS NULL",(user.id,row['id'],row['revision'])).fetchone()
+                value['next_scheduled_at']=scheduled['at'].isoformat() if scheduled['at'] and row['enabled'] else None
             records.append(value)
         return {'account_id':str(user.id),'records':records,'has_more':len(rows)>50}
 

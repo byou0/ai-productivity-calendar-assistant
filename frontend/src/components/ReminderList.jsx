@@ -52,8 +52,8 @@ export default function ReminderList({ item }) {
   }
 
   return <section className="detail-section">
-    <div className="detail-section-heading"><h3><Icon name="clock" size={16} />Reminders<span className="section-count">{reminders.length}</span></h3><button className="text-button" disabled={busy || loading} onClick={() => edit(null)}><Icon name="plus" size={14} />Add</button></div>
-    <p className="field-hint">Saved instructions for later. Notifications aren’t sent yet.</p>
+    <div className="detail-section-heading"><h3><Icon name="clock" size={16} />Reminder notes<span className="section-count">{reminders.length}</span></h3><button className="text-button" disabled={busy || loading} onClick={() => edit(null)}><Icon name="plus" size={14} />Add</button></div>
+    <p className="field-hint">Saved reminder instructions. App reminders schedule alerts in Notifications; browser pop-ups are optional and require browser permission.</p>
     {(item.completed_at || item.archived_at) && <p className="field-hint">This item is {item.archived_at ? 'archived' : 'completed'}. Its reminder instructions are retained.</p>}
     {loading ? <p className="muted">Loading reminders…</p> : !reminders.length && !editing ? <p className="muted small">No reminders. Add one whenever you need it.</p> : null}
     {reminders.map((reminder) => <div className={`reminder-row ${reminder.status !== 'pending' ? 'muted' : ''}`} key={reminder.id}><div><strong>{scheduleLabel(reminder, 'remind')}</strong><small>{reminder.legacy_unresolved ? 'Schedule needs resolution' : reminder.status}{reminder.remind_at ? ' · Exact time' : ' · No exact time'}</small></div><div className="reminder-actions"><button disabled={busy} className="text-button" onClick={() => edit(reminder)}>Edit</button>{reminder.status !== 'delivered' && <button disabled={busy} className="text-button" onClick={() => change(reminder)}>{reminder.status === 'dismissed' ? 'Restore' : 'Dismiss'}</button>}<button disabled={busy} className="text-button danger" onClick={() => change(reminder, true)}>Delete</button></div></div>)}

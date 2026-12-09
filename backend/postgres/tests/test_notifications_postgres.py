@@ -87,6 +87,19 @@ class NotificationPostgresTests(unittest.TestCase):
 
     def inbox(self): return self.client.get('/notifications',headers=self.headers_a).json()
 
+    def test_saved_rule_next_time_survives_reload_and_disable(self):
+        deadline=(self.clock+timedelta(days=2)).replace(microsecond=0)
+        item=self.item(due_at=deadline.isoformat())
+        rule,_=self.rule(item,offset_minutes=30)
+        for _ in range(2):
+            result=self.client.get('/notifications/rules',headers=self.headers_a).json()['records'][0]
+            scheduled=datetime.fromisoformat(result['next_scheduled_at'])
+            self.assertEqual(scheduled,deadline-timedelta(minutes=30))
+            self.assertEqual(result['timing']['offset_minutes'],30)
+        response=self.client.patch('/notifications/rules/'+rule['id'],headers=self.headers_a,json={**rule['timing'],'enabled':False,'expected_revision':rule['revision']})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertIsNone(self.client.get('/notifications/rules',headers=self.headers_a).json()['records'][0]['next_scheduled_at'])
+
     def test_rule_creation_delivery_read_dismiss_dedup_and_isolation(self):
         self.assertEqual(self.client.get('/notifications').status_code,401)
         task=self.item(due_at=(self.clock-timedelta(minutes=1)).isoformat())

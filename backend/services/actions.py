@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from backend.database import get_connection
 from backend.ai import write_tools
 from backend.ai import calendar_tools
+from backend.services import approval
 from backend.services.calendar_errors import CalendarFailure
 from backend.schemas import ItemUpdate, ReminderUpdate
 from backend.services import records
@@ -55,6 +56,7 @@ def action_block(row, result=None):
     result = result if result is not None else json.loads(row['result']) if row['result'] else {}
     args = json.loads(row['arguments'])
     assumptions = list(args.get('assumptions', []))
+    title=args.get('_target_title') or args.get('item',{}).get('title') or args.get('routine',{}).get('title') or args.get('event',{}).get('title') or ('Item '+str(args['item_id']) if args.get('item_id') else row['operation'].replace('_',' '))
     controls = []
     from backend.services.undo import calendar_compensation
     if row['status'] == 'succeeded' and not row.get('undo_at'):
@@ -69,7 +71,8 @@ def action_block(row, result=None):
         if section:
             assumptions.append({'field': 'section', 'origin': args['section_origin'], 'show_to_user': False, 'explanation': 'Section selected from the request: ' + {'in_focus': 'In Focus', 'on_horizon': 'On the Horizon', 'inbox': 'Thought Inbox', 'cleared': 'Cleared'}[section] + '.'})
     return {'type': 'action_result', 'action_id': row['id'], 'source_turn_id': row['turn_id'], 'operation': row['operation'],
-            'status': 'processing' if row['status'] in ('ready', 'executing') else row['status'], 'summary': result.get('summary', 'Action cancelled' if row['status'] == 'cancelled' else 'Awaiting confirmation'),
+            'outcome': 'skipped' if result.get('skipped') else 'uncertain' if result.get('uncertain') else None,
+            'status': 'processing' if row['status'] in ('ready', 'executing') else row['status'], 'summary': result.get('summary', 'Cancelled: '+title if row['status'] == 'cancelled' else 'Awaiting approval: '+title),
             'resource_kind': target_kind(row['operation']), 'resource_id': result.get('resource_id'),
             'before': result.get('before'), 'after': result.get('after'),
             'assumptions': assumptions,
@@ -202,7 +205,7 @@ def preview(row, timezone_name='UTC'):
             'creation_batch': bool(args.get('_creation_batch')),
             'possible_duplicates': args.get('_duplicate_titles', []),
             **({'reminder_offer': reminder_offer} if reminder_offer else {}),
-            'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_')}}
+            'title': title, 'arguments': {k: v for k, v in args.items() if not k.startswith('_') or k=='_before'}}
 
 
 def threshold():
@@ -244,7 +247,8 @@ def finalize_workspace(turn):
                 affected.add('calendar:' + args['calendar_id'] + ':' + args['event_id'])
             if row['operation'].startswith('create_'):
                 affected.add('new:' + row['id'])
-        risky = any(row['operation'].startswith('delete_') or json.loads(row['arguments'])['scope'] != 'specific' for row in rows)
+        text = connection.execute('SELECT text FROM chat_messages WHERE id=?',(turn['user_message_id'],)).fetchone()['text']
+        risky = approval.preview_requested(text) or any(row['operation'] in calendar_tools.WRITES or row['operation'].startswith('delete_') or json.loads(row['arguments'])['scope'] != 'specific' for row in rows)
         risky = risky or len(affected) >= threshold()
         # Also treat a plan covering a whole retrieved collection as broad.
         for execution in connection.execute("SELECT name,arguments,result FROM chat_tool_executions WHERE turn_id=? AND name IN ('find_items','find_routines')", (turn['id'],)):
@@ -257,7 +261,7 @@ def finalize_workspace(turn):
         connection.execute('UPDATE chat_turns SET plan_locked=1 WHERE id=?', (turn['id'],))
         if risky:
             identifier = str(uuid4())
-            payload = {'action_ids': [row['id'] for row in rows], 'preview': [preview(row, turn['timezone']) for row in rows],
+            payload = {'action_ids': [row['id'] for row in rows], 'proposal_fingerprints': approval.bindings(rows), 'preview': [preview(row, turn['timezone']) for row in rows],
                        'invalid_items': next((json.loads(row['arguments'])['_batch_invalid'] for row in rows if json.loads(row['arguments']).get('_batch_invalid')), []),
                        'known_intent': 'Execute the fixed, validated action preview.', 'missing_fields': [],
                        'controls': [{'id': str(uuid4()), 'kind': decision, 'label': label} for decision, label in [('confirm', 'Confirm'), ('cancel', 'Cancel')]]}
@@ -463,6 +467,12 @@ def resolve(turn, args):
                 return error('confirmation_required', 'Use Confirm/Cancel, or reply explicitly yes or no to the single pending confirmation.')
             rows = [dict(connection.execute('SELECT * FROM agent_actions WHERE id=?', (identifier,)).fetchone()) for identifier in payload['action_ids']]
             if args.decision == 'confirm':
+                if any(action['operation'] in calendar_tools.WRITES for action in rows) and not (trusted and trusted['kind']=='confirm'):
+                    return error('confirmation_required','Use the approval button on this Calendar preview. No changes were made.')
+                if payload.get('proposal_fingerprints') and not approval.matches(rows,payload['proposal_fingerprints']):
+                    return error('stale_proposal','The proposal changed. Request a fresh approval.')
+                if any(action['operation'] in calendar_tools.WRITES for action in rows) and not payload.get('proposal_fingerprints'):
+                    return error('stale_proposal','This older Calendar preview needs fresh approval.')
                 connection.execute('SAVEPOINT confirmation_choices')
                 if selection and selection.get('creation_choices'):
                     from backend.services.creation_batches import apply_choices
@@ -497,6 +507,9 @@ def resolve(turn, args):
                         connection.execute('ROLLBACK TO confirmation_choices'); connection.execute('RELEASE confirmation_choices')
                         return error('invalid_reminder', 'Review the reminder settings on the fixed confirmation.')
                 connection.execute('RELEASE confirmation_choices')
+                rows = [dict(connection.execute('SELECT * FROM agent_actions WHERE id=?',(action['id'],)).fetchone()) for action in rows]
+                payload['approved_fingerprints']=approval.bindings(rows)
+                payload['preview']=[preview(action,source['timezone']) for action in rows]
                 results = execute_rows(connection, source, rows)
             else:
                 for action in rows:
@@ -518,6 +531,7 @@ def resolve(turn, args):
             payload['selected_routine_id'] = args.selected_routine_id
             results = []
         status = 'cancelled' if args.decision == 'cancel' else 'resolved'
+        payload['resolution_decision']=args.decision
         connection.execute('UPDATE agent_interactions SET status=?,payload=?,resolved_by=? WHERE id=?', (status, json.dumps(payload), turn['user_message_id'], row['id']))
         if row['kind'] == 'confirmation' and (args.decision in ('confirm', 'cancel') or trusted):
             # A confirmation/choice click authorizes only its fixed plan, not

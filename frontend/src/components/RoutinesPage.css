@@ -1,7 +1,7 @@
 .routine-toolbar, .routine-actions { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; }
 .routine-toolbar { justify-content:space-between; margin-bottom:1rem; }
-.routine-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 290px),1fr)); gap:.8rem; align-items:start; }
-.routine-card { padding:1rem; overflow-wrap:anywhere; }
+.routine-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 290px),1fr)); gap:.8rem; align-items:stretch; }
+.routine-card { padding:1rem; overflow-wrap:anywhere; display:flex; flex-direction:column; }
 .routine-card h2 { font-size:1.05rem; margin-bottom:.35rem; }
 .routine-card p { margin-bottom:.6rem; line-height:1.45; font-size:.85rem; }
 .routine-card-top { display:flex; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.35rem; }
@@ -10,6 +10,10 @@
 .routine-overview-control:has(input:checked) { color:var(--green); font-weight:600; }
 .routine-more { margin-left:auto; font-size:.8rem; color:var(--muted); }
 .routine-actions { gap:.45rem; }
+.routine-card .routine-actions { margin-top:auto; padding-top:8px; }
+.routine-management { display:flex; flex-wrap:wrap; align-items:center; gap:8px; flex-basis:100%; padding-top:8px; }
+.routine-management .button, .routine-management summary { min-height:36px; font-size:13px; }
+.routine-management summary { border:1px solid var(--line); padding:10px; }
 .routine-more summary { cursor:pointer; padding:.4rem; min-width:32px; min-height:36px; font-size:1.2rem; line-height:1; list-style:none; border-radius:6px; }
 .routine-more summary::-webkit-details-marker { display:none; }
 .routine-more summary:hover { background:var(--interaction-hover); }

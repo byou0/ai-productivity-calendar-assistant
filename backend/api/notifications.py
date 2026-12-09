@@ -51,7 +51,17 @@ def rules(source_kind: str | None = None, source_id: str | None = None, calendar
             coalesce((SELECT title FROM notifications n WHERE n.rule_id=r.id
             ORDER BY n.created_at DESC LIMIT 1),r.source_kind || ' ' || r.source_id) AS title FROM notification_rules r
             WHERE ''' + ' AND '.join(clauses) + ' ORDER BY r.created_at DESC,r.id DESC LIMIT 51 OFFSET ?', (*args, offset)).fetchall()
-        return {'account_id': repository.account_id(), 'records': [repository.view(row) for row in rows[:50]], 'has_more': len(rows) > 50}
+        records=[]
+        for row in rows[:50]:
+            value=repository.view(row)
+            state=service.source(conn,dict(row)) if row['enabled'] and row['source_kind']!='calendar_event' else None
+            scheduled=min((at for _,at in state['candidates'] if at>=repository.now()),default=None) if state else None
+            if row['source_kind']=='calendar_event' and row['enabled']:
+                saved=conn.execute("SELECT min(scheduled_at) AS at FROM notifications WHERE rule_id=? AND rule_revision=? AND status='scheduled'",(row['id'],row['revision'])).fetchone()
+                value['next_scheduled_at']=saved['at']
+            else:value['next_scheduled_at']=scheduled.isoformat() if scheduled else None
+            records.append(value)
+        return {'account_id': repository.account_id(), 'records': records, 'has_more': len(rows) > 50}
 
 
 @router.post('/rules', status_code=201)

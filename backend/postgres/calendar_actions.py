@@ -11,6 +11,7 @@ from backend.postgres.calendar_repository import CalendarRepository
 from backend.postgres.conversations import now,conflict,plain
 from backend.services import calendar as service,calendar_auth as auth,calendar_conflicts
 from backend.services.calendar_errors import CalendarFailure
+from backend.services import approval
 
 WRITES=set(calendar_tools.WRITES)
 
@@ -54,6 +55,16 @@ class CalendarActions:
                 self.store.fenced(conn,turn)
                 fresh=conn.execute('SELECT * FROM app.agent_actions WHERE owner_id=%s AND id=%s FOR UPDATE',(self.user.id,row['id'])).fetchone()
                 if fresh['status'] in ('succeeded','cancelled','planned','pending_confirmation') or fresh['status']=='executing' and fresh['external_lease_until'] and fresh['external_lease_until']>=now():continue
+                approvals=conn.execute("SELECT payload FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s AND kind='confirmation' AND status='resolved'",(self.user.id,turn['conversation_id'])).fetchall()
+                if not any(saved['payload'].get('resolution_decision')=='confirm' and saved['payload'].get('approved_fingerprints',{}).get(str(fresh['id']))==approval.fingerprint(fresh) for saved in approvals):
+                    result={'summary':'Calendar action needs fresh approval','error':{'code':'approval_required','message':'No Calendar write was authorized for this exact proposal. Request a fresh preview.','retryable':False}}
+                    prior=conn.execute('SELECT status FROM app.calendar_operations WHERE owner_id=%s AND account_id=%s AND request_key=%s',(self.user.id,str(self.user.id),'agent-'+fresh['id'])).fetchone()
+                    if prior and prior['status'] in ('uncertain','succeeded'):
+                        result['uncertain']=True
+                        result['error']['message']='Approval metadata does not match this earlier attempt. Check Calendar and reconcile its recorded outcome before proposing another event; no new write was attempted.'
+                    conn.execute("UPDATE app.agent_actions SET status='failed',result=%s WHERE owner_id=%s AND id=%s",(Jsonb(result),self.user.id,fresh['id']))
+                    continue
+                row=fresh
                 conn.execute("UPDATE app.agent_actions SET status='executing',external_lease_until=%s WHERE owner_id=%s AND id=%s",(lease,self.user.id,row['id']))
             args=row['arguments']
             try:
@@ -71,6 +82,9 @@ class CalendarActions:
                 status='succeeded'
             except Exception as failure:
                 status='failed';result={'before':args.get('_before'),'after':None,'resource_id':args.get('event_id'),'summary':'Calendar action did not complete','error':{'code':failure.code if isinstance(failure,CalendarFailure) else 'calendar_unavailable','message':failure.message if isinstance(failure,CalendarFailure) else 'Calendar could not complete the operation. Retry the saved reply safely.','retryable':failure.retryable if isinstance(failure,CalendarFailure) else True}}
+                operation=self.repo.operation('agent-'+row['id'])
+                result['uncertain']=bool(operation and operation['status']=='uncertain')
+                if result['uncertain']:result['summary']='Calendar outcome uncertain: '+args['_target_title']
             with self.store.transaction() as conn:
                 if status=='succeeded' and row['operation']=='create_calendar_event':
                     from backend.postgres.notification_actions import attach
@@ -84,6 +98,7 @@ class CalendarActions:
         payload={'calendar_conflict':True,'action_ids':[row['id']],'conflict_signatures':versions,'conflicts':overlaps,'preview':[self.actions.preview(row,turn['timezone'])],'known_intent':'Resolve overlap for the saved event.','controls':[{'id':str(uuid4()),'kind':kind,'label':label} for kind,label in [('confirm','Schedule anyway'),('answer','Choose another time'),('cancel','Cancel')]]}
         with self.store.transaction() as conn:
             self.store.fenced(conn,turn)
+            payload['proposal_fingerprints']=approval.bindings([row])
             changed=conn.execute("UPDATE app.agent_actions SET status='pending_confirmation',external_lease_until=NULL WHERE owner_id=%s AND id=%s AND status='executing' AND external_lease_until=%s",(self.user.id,row['id'],lease)).rowcount
             if changed:conn.execute("INSERT INTO app.agent_interactions(id,owner_id,conversation_id,turn_id,kind,status,question,payload,created_at,expires_at) VALUES(%s,%s,%s,%s,'confirmation','pending',%s,%s,%s,%s)",(str(uuid4()),self.user.id,turn['conversation_id'],turn['id'],question,Jsonb(payload),now(),now()+timedelta(minutes=15)))
     def retry_error(self,turn):

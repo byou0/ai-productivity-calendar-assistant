@@ -152,7 +152,7 @@ test('extracted cards stay collapsed, selectable and accessible with no review a
   globalThis.sessionStorage = { getItem: (key) => key.endsWith('-batch') ? null : JSON.stringify({ version: 1, rows }) }
   const html = renderToStaticMarkup(createElement(Import))
   assert.equal((html.match(/aria-expanded="false"/g) || []).length, 2)
-  assert.match(html, /Select Lecture/); assert.match(html, /Review selected items \(2\)/)
+  assert.match(html, /Select Lecture/); assert.match(html, /Continue to confirmation \(2\)/)
   assert.doesNotMatch(html, /I reviewed|Return to extracted|Scheduled start|Target calendar/)
 })
 
@@ -162,7 +162,7 @@ test('compact screenshot confirmation preserves explicit approval and shared dup
     preview: [{ action_id: 'a', title: 'Lecture', creation_batch: true, operation: 'create_calendar_event',
       arguments: {}, possible_duplicates: [{ id: 'existing' }] }] }] }
   const compact = renderToStaticMarkup(createElement(Blocks, { envelope, compactCreationReview: true, onControl() {} }))
-  assert.match(compact, /Confirm creations/); assert.match(compact, /similarly titled/)
+  assert.match(compact, /Save 1 event/); assert.match(compact, /similarly titled/)
   assert.doesNotMatch(compact, /Include Lecture/)
   const normal = renderToStaticMarkup(createElement(Blocks, { envelope, onControl() {} }))
   assert.match(normal, /Include Lecture/)
@@ -177,7 +177,7 @@ test('date-only cards show inferred provenance or an actionable unresolved expla
   assert.match(html, /Needs attention/)
   assert.match(html, /No time specified.*choose All day or enter/)
   assert.match(html, /aria-label="Select Appointment Friday"[^>]*disabled=""/)
-  assert.match(html, /Review selected items \(1\)/)
+  assert.match(html, /Continue to confirmation \(1\)/)
 })
 
 test('server clock format handles midnight/noon without changing payloads', () => {

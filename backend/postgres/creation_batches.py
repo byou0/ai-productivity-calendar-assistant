@@ -104,6 +104,8 @@ def apply_choices(conn, actions, rows, choices, *, apply=True):
         prepared.append((row, payload))
     for row in rows:
         if row['arguments'].get('item_action_key') in excluded: excluded.add(row['arguments']['action_key'])
+    if not any(row['arguments']['action_key'] not in excluded for row in rows):
+        return error('invalid_choices','Select at least one action to save, or cancel the batch.')
     if not apply: return None
     for row, payload in prepared:
         row['arguments'] = payload
@@ -111,5 +113,7 @@ def apply_choices(conn, actions, rows, choices, *, apply=True):
     for row in rows:
         if row['arguments']['action_key'] in excluded:
             row['status'] = 'cancelled'
-            conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND id=%s", (actions.user.id, row['id']))
+            args=row['arguments'];title=args.get('item',{}).get('title') or args.get('routine',{}).get('title') or args.get('event',{}).get('title') or args.get('_target_title') or 'Attached reminder'
+            row['result']={'skipped':True,'summary':'Skipped: '+title}
+            conn.execute("UPDATE app.agent_actions SET status='cancelled',result=%s WHERE owner_id=%s AND id=%s", (Jsonb(row['result']), actions.user.id, row['id']))
     return None

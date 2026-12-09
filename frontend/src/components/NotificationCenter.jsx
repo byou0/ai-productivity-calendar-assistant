@@ -23,6 +23,7 @@ function RuleSettings({ rule, onSaved }) {
   }
   return <form className="notification-rule" onSubmit={save}>
     <strong>{rule.title}</strong>
+    <p className="field-hint">{rule.next_scheduled_at ? `Scheduled for ${new Date(rule.next_scheduled_at).toLocaleString()}` : rule.enabled ? 'No upcoming alert currently scheduled.' : 'Reminder disabled.'}</p>
     <ReminderChoice value={{ ...timing, timezone: rule.effective_timezone || timing.timezone }} onChange={setTiming} disabled={busy} label="Reminder enabled" />
     {rule.last_error && <p className="field-hint">This reminder's source is unavailable or inactive.</p>}
     {error && <p role="alert" className="inline-error">{error} <button type="button" className="text-button" onClick={() => { setTiming({ ...rule.timing, enabled: Boolean(rule.enabled) }); setRevision(rule.revision); setError('') }}>Reload reminder</button></p>}
@@ -149,10 +150,10 @@ export default function NotificationCenter({ onOpen }) {
     <button ref={bell} className="icon-button notification-bell" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} aria-controls="notification-panel" onClick={() => setOpen(!open)}><Icon name="bell" />{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</button>
     {open && <section id="notification-panel" className="notification-panel" aria-label="Notifications">
       <header><h2>Notifications</h2><button className="text-button" onClick={() => { setManage(!manage); setOffset(0); setActionError('') }}>{manage ? 'Back to notifications' : 'Manage reminders'}</button></header>
-      <p className="field-hint">Saved date-only reminders use 9 AM in their timezone. New rules let you choose another hour.</p>
+      {manage && <div className="notification-delivery-guidance"><h3>Delivery settings</h3><p className="field-hint">Scheduled app alerts are saved in Notifications. Each date-only rule uses its chosen local hour. Browser pop-ups are optional and only appear while Dehaze is open.</p>
       {permission === 'unsupported' ? <p className="field-hint">Browser alerts are unavailable here. In-app notifications still work.</p>
         : permission === 'denied' ? <p className="field-hint">Browser alerts are blocked. You can change this in browser settings.</p>
-          : <button className="button secondary" onClick={browserAlerts}>{alerts ? 'Turn off browser alerts' : 'Enable browser alerts'}</button>}
+          : <button className="button secondary" onClick={browserAlerts}>{alerts ? 'Turn off browser alerts' : 'Enable browser alerts'}</button>}</div>}
       {loading && <p className="field-hint" role="status">{state.data ? 'Refreshing…' : 'Loading notifications…'}</p>}
       {(state.error || actionError) && <p className="inline-error" role="alert">{actionError || state.error} <button className="text-button" onClick={() => { setActionError(''); setRefresh((value) => value + 1) }}>Retry</button></p>}
       {manage ? state.rules && (state.rules.records.length ? state.rules.records.map((rule) => <RuleSettings key={rule.id} rule={rule} onSaved={() => setRefresh((value) => value + 1)} />) : <p>No reminder rules yet. You can add one when creating a dated task or confirming an eligible action.</p>)
@@ -165,6 +166,7 @@ export default function NotificationCenter({ onOpen }) {
         <button className="button secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - (manage ? 50 : 30)))}>Previous</button>
         <button className="button secondary" disabled={loading || !more || offset >= 5000} onClick={() => setOffset(offset + (manage ? 50 : 30))}>Next</button>
       </nav>}
+      {!manage && <p className="field-hint notification-delivery-status">{permission === 'denied' ? 'Browser pop-ups blocked. In-app alerts remain available.' : permission === 'granted' && alerts ? 'Browser pop-ups enabled while Dehaze is open.' : 'In-app alerts are available here. Optional browser delivery is in Manage reminders.'}</p>}
     </section>}
   </div>
 }

@@ -165,6 +165,24 @@ input[type="checkbox"] { accent-color: #65865d; width: 14px; height: 14px; margi
 .small { font-size: 11px; }
 .item-dialog { position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: 100dvh; width: 480px; max-width: 55vw; padding: 0; border: 0; border-left: 1px solid #e0e7d9; background: #fffefa; color: #40513a; box-shadow: -12px 0 60px #20321b1c; }
 .item-dialog::backdrop { background: #27332345; backdrop-filter: blur(2px); }
+.item-editor-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.item-editor-dialog .dialog-header { flex-shrink: 0; }
+.item-editor-dialog .dialog-content { flex: 1; min-height: 0; overflow-y: auto; scroll-padding-block: 16px; }
+.item-editor-dialog .item-editor-actions { flex-shrink: 0; margin: 0; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.item-editor-dialog .dialog-content { padding-block: 20px 28px; }
+.item-editor-dialog .dialog-header .eyebrow { display: none; }
+.item-editor-dialog .dialog-header h2 { margin-top: 0; }
+.editor-schedule { display: grid; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line); min-width: 0; }
+.editor-schedule h3 { font-size: 15px; }
+.editor-schedule > .field-hint, .placement-explanation { margin: 0; }
+.item-editor-dialog label, .item-editor-dialog select, .item-editor-dialog input, .item-editor-dialog textarea { min-width: 0; max-width: 100%; }
+.item-editor-dialog .checkbox-label { align-items: flex-start; line-height: 1.6; }
+.item-editor-dialog .field-validation { font-size: 12px; }
+.item-editor-dialog [aria-invalid="true"] { border-color: var(--warning); }
+.schedule-wording summary, .editor-item-options summary { cursor: pointer; padding-block: 8px; color: var(--secondary-ink); font-size: 13px; }
+.editor-item-options > label, .editor-item-options > button { margin-top: 12px; }
+.save-status .receipt-open { min-height: 32px; font-size: 12px; padding: 5px 10px; }
+.button.secondary { text-decoration: none; }
 .dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 25px 28px; border-bottom: 1px solid var(--line); background: #fcfdf8; position: sticky; top: 0; z-index: 2; }
 .dialog-header h2 { font-size: 21px; margin-top: 6px; letter-spacing: -.5px; }
 .dialog-content { padding: 24px 28px 45px; }
@@ -340,6 +358,7 @@ input[type="checkbox"] { accent-color: #65865d; width: 14px; height: 14px; margi
 .task-page-heading > .button { flex-shrink: 0; }
 .inbox-actions .text-button { text-decoration: none; }
 .calendar-event:active:not(:disabled), .calendar-week-event:active:not(:disabled) { background: var(--interaction-selected); }
+.section-heading p, .workspace-label, .workspace-status small, .breadcrumb { color: var(--secondary-ink); }
 @media (prefers-reduced-motion: reduce) {
   .button, .text-button, .icon-button, .nav-link, .filter-tabs button, .task-check,
   .item-body, .item-open, .calendar-event, .calendar-view-tabs button, .conversation-link,

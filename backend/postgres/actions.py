@@ -14,6 +14,7 @@ from backend.postgres import items, scheduling, reminders, scheduling_actions
 from backend.postgres.conversations import plain, now, conflict
 from backend.services.actions import action_block
 from backend.services.records import RecordConflict
+from backend.services import approval
 
 WRITES = {'create_item','update_item','request_clarification','resolve_interaction'} | scheduling_actions.OPERATIONS | CALENDAR_WRITES
 
@@ -143,7 +144,8 @@ class Actions:
             try: threshold = max(1,int(os.getenv('AI_CONFIRMATION_THRESHOLD','5')))
             except ValueError: threshold = 5
             affected = {('item',row['arguments'].get('item_id')) if row['operation']=='update_item' else ('new',row['id']) for row in rows}
-            risky = len(affected)>=threshold or any(row['arguments']['scope']!='specific' or row['operation'] in ('delete_reminder','delete_calendar_event') for row in rows)
+            text = conn.execute('SELECT text FROM app.chat_messages WHERE owner_id=%s AND id=%s',(self.user.id,turn['user_message_id'])).fetchone()['text']
+            risky = approval.preview_requested(text) or len(affected)>=threshold or any(row['arguments']['scope']!='specific' or row['operation'] in CALENDAR_WRITES or row['operation']=='delete_reminder' for row in rows)
             targets = {ident for kind,ident in affected if kind=='item'}
             for trace in conn.execute("SELECT arguments,result FROM app.chat_tool_executions WHERE owner_id=%s AND turn_id=%s AND name='find_items'",(self.user.id,turn['id'])):
                 data = trace['result'].get('data',{})
@@ -151,7 +153,7 @@ class Actions:
                 if trace['arguments'].get('query') is None and not data.get('has_more') and len(ids)>1 and ids.issubset(targets): risky = True
             if risky:
                 identifier = str(uuid4())
-                payload = {'action_ids':[row['id'] for row in rows],'preview':[self.preview(row,turn['timezone']) for row in rows],
+                payload = {'action_ids':[row['id'] for row in rows],'proposal_fingerprints':approval.bindings(rows),'preview':[self.preview(row,turn['timezone']) for row in rows],
                     'controls':[{'id':str(uuid4()),'kind':kind,'label':label} for kind,label in [('confirm','Confirm'),('cancel','Cancel')]],'known_intent':'Execute the fixed validated item preview.',
                     'invalid_items':next((row['arguments']['_batch_invalid'] for row in rows if row['arguments'].get('_batch_invalid')),[])}
                 conn.execute("INSERT INTO app.agent_interactions(id,owner_id,conversation_id,turn_id,kind,status,question,payload,created_at,expires_at) VALUES(%s,%s,%s,%s,'confirmation','pending',%s,%s,%s,%s)",
@@ -288,6 +290,20 @@ class Actions:
                 if args.decision not in ('confirm','cancel','answer') or args.decision=='answer' and not payload.get('calendar_conflict') or not consent: return error('confirmation_required','Confirm or cancel the fixed preview explicitly.')
                 source = self.store.turn(conn,turn['conversation_id'],row['turn_id'])
                 rows = conn.execute('SELECT a.* FROM app.agent_actions a JOIN app.chat_turns t ON t.owner_id=a.owner_id AND t.id=a.turn_id WHERE a.owner_id=%s AND t.conversation_id=%s AND a.id=ANY(%s) ORDER BY a.sequence',(self.user.id,turn['conversation_id'],payload['action_ids'])).fetchall()
+                if args.decision=='confirm' and any(record['operation'] in CALENDAR_WRITES for record in rows) and not (trusted and trusted['kind']=='confirm'):
+                    return error('confirmation_required','Use the approval button on this Calendar preview. No Calendar changes were made.')
+                if args.decision=='confirm' and payload.get('proposal_fingerprints') and not approval.matches(rows,payload['proposal_fingerprints']):
+                    return error('stale_proposal','This proposal changed. Request a fresh approval; nothing was executed.')
+                if args.decision=='confirm' and any(record['operation'] in CALENDAR_WRITES for record in rows) and not payload.get('proposal_fingerprints'):
+                    return error('stale_proposal','This older Calendar preview needs fresh approval. Request a new proposal.')
+                if args.decision=='confirm' and selection:
+                    from backend.postgres.creation_batches import apply_choices
+                    from backend.postgres.notification_actions import choices
+                    failure=apply_choices(conn,self,rows,selection['creation_choices'],apply=False) if selection.get('creation_choices') else None
+                    if failure:return failure
+                    try:
+                        if selection.get('reminder_choices'):choices(conn,self.user,rows,selection['reminder_choices'],turn['timezone'],apply=False)
+                    except ValueError:return error('invalid_choices','Use reminder choices from this fixed preview.')
                 if args.decision=='confirm' and selection and selection.get('creation_choices'):
                     from backend.postgres.creation_batches import apply_choices
                     failure = apply_choices(conn,self,rows,selection['creation_choices'])
@@ -301,7 +317,10 @@ class Actions:
                     for record in rows:
                         record['arguments']={**record['arguments'],'_approved_conflicts':payload['conflict_signatures']}
                         conn.execute('UPDATE app.agent_actions SET arguments=%s WHERE owner_id=%s AND id=%s',(Jsonb(record['arguments']),self.user.id,record['id']))
-                if args.decision=='confirm': self.execute(conn,source,rows)
+                if args.decision=='confirm':
+                    payload['approved_fingerprints']=approval.bindings(rows)
+                    payload['preview']=[self.preview(record,turn['timezone']) for record in rows]
+                    self.execute(conn,source,rows)
                 else:
                     for record in rows: conn.execute("UPDATE app.agent_actions SET status='cancelled' WHERE owner_id=%s AND id=%s AND status='pending_confirmation'",(self.user.id,record['id']))
                 if args.decision!='answer': conn.execute('UPDATE app.chat_turns SET plan_locked=true WHERE owner_id=%s AND id=%s',(self.user.id,turn['id']))

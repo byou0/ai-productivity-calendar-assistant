@@ -37,6 +37,12 @@ def effective_section(section, item_type, mode, completed_at, due_date, due_at, 
     return 'in_focus' if (deadline - today).days <= days else 'on_horizon'
 
 
+def placement_policy(timezone_name=None):
+    """Public routing metadata only; no workspace records or credentials."""
+    today, days, zone = organization_context(timezone_name)
+    return {'today': today.isoformat(), 'upcoming_window_days': days, 'timezone': str(zone)}
+
+
 def occurrence_due(view):
     target = view['completion_target']
     return {'due_date': target['occurrence_date'] if target and not target['scheduled_at'] else None,

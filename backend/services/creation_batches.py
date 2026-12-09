@@ -40,11 +40,14 @@ def apply_choices(connection, rows, choices):
         payload = json.loads(row['arguments'])
         if payload.get('item_action_key') in excluded:
             excluded.add(payload['action_key'])
+    if not any(json.loads(row['arguments'])['action_key'] not in excluded for row in rows):
+        return actions.error('invalid_choices','Select at least one action to save, or cancel the batch.')
     for row, payload in prepared:
         connection.execute('UPDATE agent_actions SET arguments=? WHERE id=?', (json.dumps(payload), row['id']))
     for row in rows:
         if json.loads(row['arguments'])['action_key'] in excluded:
-            connection.execute("UPDATE agent_actions SET status='cancelled' WHERE id=?", (row['id'],))
+            args=json.loads(row['arguments']);title=args.get('item',{}).get('title') or args.get('routine',{}).get('title') or args.get('event',{}).get('title') or args.get('_target_title') or 'Attached reminder'
+            connection.execute("UPDATE agent_actions SET status='cancelled',result=? WHERE id=?", (json.dumps({'skipped':True,'summary':'Skipped: '+title}),row['id']))
     return None
 
 

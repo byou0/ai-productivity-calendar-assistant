@@ -51,6 +51,7 @@ export const api = {
   sendMessage: (id, body) => request(`/chat/conversations/${id}/messages`, { method: 'POST', body, headers: { 'X-Dehaze-Calendar': '1' } }),
   retryTurn: (id, turnId, retryId) => request(`/chat/conversations/${id}/turns/${turnId}/retry`, { method: 'POST', body: { retry_request_id: retryId }, headers: { 'X-Dehaze-Calendar': '1' } }),
   items: (archived = false, signal) => request(`/items?archived=${archived}&${itemTimezone()}`, { signal }),
+  placementPolicy: (signal) => request(`/items/placement-policy?${itemTimezone()}`, { signal }),
   item: (id) => request(`/items/${id}?${itemTimezone()}`),
   createItem: (body) => request(`/items?${itemTimezone()}`, { method: 'POST', body }),
   updateItem: (id, body) => request(`/items/${id}?${itemTimezone()}`, { method: 'PATCH', body }),

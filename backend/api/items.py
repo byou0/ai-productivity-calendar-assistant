@@ -48,6 +48,12 @@ def cleared_endpoint(query: str | None = Query(default=None, max_length=200), ty
     return cleared.page(query, type, limit, offset, timezone)
 
 
+@router.get('/placement-policy')
+def placement_policy_endpoint(timezone=Depends(item_timezone)):
+    from backend.organization import placement_policy
+    return placement_policy(timezone)
+
+
 @router.get("/{item_id}", response_model=ItemRead)
 def get_item_endpoint(item_id: int, timezone=Depends(item_timezone)):
     item = item_repository.get_item(item_id, timezone)

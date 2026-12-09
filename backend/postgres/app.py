@@ -93,6 +93,10 @@ def create_app(pool=None, verifier=current_user):
     def listing(section: ItemSection | None = None, type: ItemType | None = None, archived: bool = False,
                 user=Depends(verifier), pool=Depends(db), timezone=Depends(item_timezone)):
         return checked(items.listing, pool, user, section, type, archived, timezone)
+    @router.get('/items/placement-policy')
+    def placement_policy_endpoint(user=Depends(verifier), timezone=Depends(item_timezone)):
+        from backend.organization import placement_policy
+        return placement_policy(timezone)
     @router.get('/items/cleared', response_model=ClearedPage)
     def cleared(query: str | None = Query(default=None, max_length=200), type: ItemType | None = None,
                 limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=5000),

@@ -8,6 +8,9 @@
 .archive-result { padding: 14px 22px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .archive-result[role="alert"] { color: var(--warning); background: var(--warning-surface); }
 .archive-list .item-title { overflow-wrap: anywhere; }
+.archive-empty { padding: 36px 24px; display: grid; justify-items: start; gap: 14px; text-align: left; }
+.archive-empty h3 { font-size: 16px; color: var(--ink); }
+.archive-empty p { max-width: 55ch; font-size: 14px; line-height: 1.7; color: var(--secondary-ink); }
 @media (max-width: 600px) {
   .archive-list .item-row { flex-wrap: wrap; gap: 8px; }
   .archive-list .item-body { flex-basis: calc(100% - 48px); }

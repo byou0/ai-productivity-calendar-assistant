@@ -119,6 +119,31 @@ class ScreenshotPostgresTests(unittest.TestCase):
         self.assertEqual(cancelled.json()['status'], 'succeeded', cancelled.text)
         self.assertEqual(len(self.client.get('/items', headers=self.headers_a).json()), 1)
 
+    def test_beta_task_selection_persists_exactly_one_named_save_and_one_named_skip(self):
+        first=proposal('calipers','Beta QA Evidence — Inspect calipers')
+        first['item'].pop('due_date',None);first['item']['due_at']='2026-12-22T15:00:00-05:00'
+        second=proposal('fasteners','Beta QA Evidence — Count fasteners');second['item'].pop('due_date',None)
+        body,_,question=self.review(self.batch([{'operation':'create_item','item':first},{'operation':'create_item','item':second}]))
+        result,_=self.respond(body,question,creation_choices=[{'action_id':action['action_id'],'included':index==0} for index,action in enumerate(question['preview'])])
+        self.assertEqual(result.json()['status'],'succeeded',result.text)
+        records=self.client.get('/items',headers=self.headers_a).json()
+        self.assertEqual([row['title'] for row in records],['Beta QA Evidence — Inspect calipers'])
+        self.assertIn('20:00:00',records[0]['due_at'])
+        blocks=result.json()['assistant_message']['envelope']['blocks']
+        skipped=next(block for block in blocks if block.get('outcome')=='skipped')
+        self.assertEqual(skipped['summary'],'Skipped: Beta QA Evidence — Count fasteners')
+        saved=next(block for block in blocks if block.get('type')=='action_result' and block['status']=='succeeded')
+        self.assertEqual(saved['after']['id'],records[0]['id'])
+        detail=self.client.get(f"/chat/conversations/{body['conversation_id']}",headers=self.headers_a).json()
+        resolved=[block for message in detail['messages'] for block in (message['envelope'] or {}).get('blocks',[]) if block.get('interaction_id')==question['interaction_id']][-1]
+        self.assertEqual(len(resolved['preview']),1)
+
+    def test_zero_selected_requires_selection_or_cancellation_without_writes(self):
+        body,_,question=self.review()
+        result,_=self.respond(body,question,creation_choices=[{'action_id':question['preview'][0]['action_id'],'included':False}])
+        self.assertIn('Select at least one',result.text)
+        self.assertEqual(self.client.get('/items',headers=self.headers_a).json(),[])
+
     def test_scheduled_window_and_attached_reminder(self):
         item = {'operation': 'create_item', 'item': proposal('exam'), 'source_text': 'Exam 3–4pm',
                 'scheduled_window': {'start': EVENT['start'], 'end': EVENT['end']}}

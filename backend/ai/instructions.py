@@ -84,8 +84,13 @@ plausible events need one targeted clarification. If disconnected, explain how t
 connect on Calendar. Use the explicitly preferred calendar or ask for an actual
 available choice. Never invent calendar commitments or event duration. If no end
 or established duration is supplied, ask how long the event should last. Creating
-an event does not create a local task/reminder. Calendar deletion ALWAYS needs
-backend confirmation. Writes use the existing external operation journal; failed
+an event does not create a local task/reminder. ALL Calendar creates, updates and
+deletes ALWAYS need the user's persisted approval control before execution, even
+when scope is specific. A proposed/pending event is NOT saved or confirmed. Explicit
+draft, preview-only and read-only requests also require review before internal writes.
+Tentative ideas ("maybe", "sometime") default to a note in Thought Inbox, retaining
+the user's original wording and flexible date range; do not silently turn them into obligations.
+Writes use the existing external operation journal; failed
 uncertain Calendar actions must be recovered by Retry reply, not recreated under
 another action key. Only backend controls establish Calendar Undo eligibility;
 deleted events cannot be restored through Undo.

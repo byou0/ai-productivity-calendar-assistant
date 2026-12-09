@@ -79,7 +79,8 @@ def gate(turn, row, args, lease):
         return True
     titles = '; '.join(entry['title'] for entry in conflicts[:3])
     question = f"This overlaps {len(conflicts)} event(s) on the selected calendar: {titles}. Schedule anyway or choose another time?"[:600]
-    payload = {'calendar_conflict': True, 'action_ids': [row['id']], 'conflict_signatures': signatures,
+    from backend.services import approval
+    payload = {'calendar_conflict': True, 'action_ids': [row['id']], 'proposal_fingerprints':approval.bindings([row]), 'conflict_signatures': signatures,
         'conflicts': conflicts, 'known_intent': 'Resolve overlap for the saved proposed event.', 'missing_fields': [],
         'preview': [preview(row, turn['timezone'])], 'controls': [
             {'id': str(uuid4()), 'kind': kind, 'label': label} for kind, label in

@@ -30,6 +30,11 @@
 .screenshot-warning { padding: 10px; border-radius: 8px; color: var(--warning); background: var(--warning-surface); }
 .screenshot-preview { display: block; max-width: 100%; height: auto; max-height: 400px; object-fit: contain; margin-top: 12px; }
 .screenshot-import summary { cursor: pointer; }
+.screenshot-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 18px; border: 1px dashed var(--focus-ring); border-radius: 8px; background: var(--surface); }
+.screenshot-picker:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.screenshot-picker .field-hint { flex-basis: 100%; margin: 0; }
+.screenshot-file-name { color: var(--secondary-ink); font-size: 13px; overflow-wrap: anywhere; flex: 1; min-width: 120px; }
+.screenshot-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .screenshot-import .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 600px) { .screenshot-import { padding: 12px; } .screenshot-import .field-pair { grid-template-columns: 1fr; } }
 .quick-capture-panel-header { flex-wrap: wrap; }

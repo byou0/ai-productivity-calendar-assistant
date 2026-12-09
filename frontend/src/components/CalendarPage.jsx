@@ -253,7 +253,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
       </select></label>{calendarPage && <button className="text-button" disabled={busy} onClick={moreCalendars}>More calendars</button>}
         <button className="button primary" disabled={!writable || loading || busy || Boolean(pending)} onClick={() => setEditor({ event: null, calendar: selected })}>New event</button>
       </div>
-      <div className="calendar-view-tabs" role="tablist" aria-label="Calendar view">{[['schedule', 'Schedule'], ['week', 'Week']].map(([id, label]) => <button type="button" key={id}
+      <div className="calendar-view-tabs" role="tablist" aria-label="Calendar view">{[['schedule', 'Schedule'], ['week', '7 days']].map(([id, label]) => <button type="button" key={id}
         id={`calendar-${id}-tab`} role="tab" aria-selected={view === id} aria-controls={`calendar-${id}-panel`} tabIndex={view === id ? 0 : -1}
         onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return

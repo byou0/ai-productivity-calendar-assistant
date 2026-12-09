@@ -182,7 +182,9 @@ class CalendarChecks:
         self.assertEqual(self.google.inserts,1)
         promoted=self.client.post(f'/chat/conversations/{cid}/promote',headers=self.headers_a);self.assertEqual(promoted.status_code,200)
         denied=self.undo(cid,action['action_id'],self.headers_b);self.assertEqual(denied.status_code,404)
-        edited=self.action(self.ai(cid,'update_calendar_event',{'action_key':'rename','scope':'specific','assumptions':[],'calendar_id':action['after']['calendar_id'],'event_id':action['after']['id'],'expected_etag':action['after']['etag'],'changes':[{'field':'title','value':'Corrected title'}]}))
+        preview=self.ai(cid,'update_calendar_event',{'action_key':'rename','scope':'specific','assumptions':[],'calendar_id':action['after']['calendar_id'],'event_id':action['after']['id'],'expected_etag':action['after']['etag'],'changes':[{'field':'title','value':'Corrected title'}]})
+        question=next(block for block in preview['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        edited=self.action(self.confirm(cid,question)[0].json())
         edit_undo=self.undo(cid,edited['action_id']);self.assertEqual(edit_undo.status_code,200,edit_undo.text)
         undone=self.undo(cid,action['action_id']);self.assertEqual(undone.status_code,200,undone.text)
         self.assertEqual(self.google.events[str(self.a.id)],{})
@@ -192,7 +194,9 @@ class CalendarChecks:
         self.calendar_setup();base,_=self.connect_google();self.create_google(base);cid=self.conversation()
         args={'action_key':'overlap','scope':'specific','assumptions':[],'calendar_id':None,'event':EVENT}
         proposed=self.ai(cid,'create_calendar_event',args)
-        conflict=next(block for block in proposed['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        approval=next(block for block in proposed['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        proposed=self.confirm(cid,approval)[0].json()
+        conflict=next(block for block in proposed['assistant_message']['envelope']['blocks'] if block['type']=='interaction' and block['status']=='pending')
         self.assertIn('overlap',conflict['question']);self.assertEqual(self.google.inserts,1)
         confirmed,_=self.confirm(cid,conflict);action=self.action(confirmed.json());self.assertEqual(self.google.inserts,2)
         args={'action_key':'delete','scope':'specific','assumptions':[],'calendar_id':action['after']['calendar_id'],'event_id':action['after']['id'],'expected_etag':action['after']['etag']}
@@ -203,12 +207,16 @@ class CalendarChecks:
     def test_calendar_ai_update_undo_and_external_conflict(self):
         self.calendar_setup();base,_=self.connect_google();event=self.create_google(base);cid=self.conversation()
         args={'action_key':'edit','scope':'specific','assumptions':[],'calendar_id':event['calendar_id'],'event_id':event['id'],'expected_etag':event['etag'],'changes':[{'field':'title','value':'Updated'}]}
-        action=self.action(self.ai(cid,'update_calendar_event',args))
+        proposed=self.ai(cid,'update_calendar_event',args)
+        approval=next(block for block in proposed['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        action=self.action(self.confirm(cid,approval)[0].json())
         undone=self.undo(cid,action['action_id']);self.assertEqual(undone.status_code,200,undone.text)
         self.assertEqual(self.google.events[str(self.a.id)][event['id']]['summary'],EVENT['title'])
         latest=self.client.get(base+'/events/'+event['id'],headers=self.headers()).json()
         args.update(action_key='edit-again',expected_etag=latest['etag'],changes=[{'field':'location','value':'New room'}])
-        action=self.action(self.ai(cid,'update_calendar_event',args))
+        proposed=self.ai(cid,'update_calendar_event',args)
+        approval=next(block for block in proposed['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        action=self.action(self.confirm(cid,approval)[0].json())
         self.google.events[str(self.a.id)][event['id']]['etag']='"externally-modified"'
         blocked=self.undo(cid,action['action_id']);self.assertEqual(blocked.status_code,409,blocked.text)
         refreshed=self.client.get(f'/chat/conversations/{cid}',headers=self.headers_a).json()
@@ -223,6 +231,8 @@ class CalendarChecks:
                 value=json.loads(execute(SimpleNamespace(name=name,arguments=json.dumps(args),call_id=str(uuid4()))));self.assertTrue(value['ok'],value)
             execute.finalize();return ''
         with patch('backend.postgres.chat.provider.generate_reply',side_effect=plan):response,_=self.message(cid,'Create a task and meeting')
+        approval=next(block for block in response.json()['assistant_message']['envelope']['blocks'] if block['type']=='interaction')
+        response,_=self.confirm(cid,approval)
         self.assertEqual(response.json()['status'],'failed',response.text)
         self.assertEqual(len(self.client.get('/items',headers=self.headers_a).json()),1)
         tid=response.json()['assistant_message']['turn_id'];key={'retry_request_id':str(uuid4())}

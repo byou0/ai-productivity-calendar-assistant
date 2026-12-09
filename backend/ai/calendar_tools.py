@@ -198,6 +198,18 @@ def execute_pending(turn):
             fresh = connection.execute('SELECT * FROM agent_actions WHERE id=?', (row['id'],)).fetchone()
             if fresh['status'] in ('succeeded', 'cancelled', 'planned', 'pending_confirmation') or fresh['status'] == 'executing' and (fresh['external_lease_until'] or '') >= now():
                 continue
+            from backend.services import approval
+            approved = [json.loads(saved['payload']) for saved in connection.execute("SELECT payload FROM agent_interactions WHERE conversation_id=? AND kind='confirmation' AND status='resolved'",(turn['conversation_id'],))]
+            if not any(saved.get('resolution_decision')=='confirm' and saved.get('approved_fingerprints',{}).get(fresh['id'])==approval.fingerprint(fresh) for saved in approved):
+                result={'summary':'Calendar action needs fresh approval','error':{'code':'approval_required','message':'This exact Calendar proposal has not been approved. Request a fresh preview.','retryable':False}}
+                values=json.loads(fresh['arguments'])
+                prior=connection.execute('SELECT status FROM calendar_operations WHERE account_id=? AND request_key=?',(values['_calendar_account'],'agent-'+fresh['id'])).fetchone()
+                if prior and prior['status'] in ('uncertain','succeeded'):
+                    result['uncertain']=True
+                    result['error']['message']='Approval metadata does not match this earlier attempt. Check Calendar and reconcile its recorded outcome before proposing another event; no new write was attempted.'
+                connection.execute("UPDATE agent_actions SET status='failed',result=? WHERE id=?",(json.dumps(result),fresh['id']))
+                continue
+            row=dict(fresh)
             connection.execute("UPDATE agent_actions SET status='executing',external_lease_until=? WHERE id=?", (lease, row['id']))
         args = json.loads(row['arguments'])
         try:
@@ -230,6 +242,10 @@ def execute_pending(turn):
                     # External event creation cannot be rolled back by SQLite.
                     # Keep its successful ledger result and report the local gap.
                     result['notification_warning'] = 'The event was saved, but no app reminder was added. Google alerts are not duplicated; review reminder settings in Notifications.'
+            if status=='failed':
+                operation=connection.execute('SELECT status FROM calendar_operations WHERE account_id=? AND request_key=?',(args['_calendar_account'],'agent-'+row['id'])).fetchone()
+                result['uncertain']=bool(operation and operation['status']=='uncertain')
+                if result['uncertain']:result['summary']='Calendar outcome uncertain: '+args['_target_title']
             connection.execute('''UPDATE agent_actions SET status=?,result=?,external_lease_until=NULL
                 WHERE id=? AND status='executing' AND external_lease_until=?''', (status, json.dumps(result), row['id'], lease))
 

@@ -4,7 +4,7 @@ import Icon from './Icon'
 import { archiveDeletionPrompt, deleteArchivedItems, selectedArchivedItems } from '../utils/archive'
 import './ArchiveList.css'
 
-export default function ArchiveList({ items, onSelect, onRestore, onDelete, busyIds, query = '' }) {
+export default function ArchiveList({ items, onSelect, onRestore, onDelete, busyIds, query = '', hasArchivedItems = items.length > 0, onNavigate, onClearSearch }) {
   const [type, setType] = useState('all')
   const [selection, setSelection] = useState({ scope: '', ids: new Set() })
   const [busy, setBusy] = useState(false)
@@ -46,16 +46,16 @@ export default function ArchiveList({ items, onSelect, onRestore, onDelete, busy
 
   return <section className="section-box archive-list" aria-busy={busy}>
     <header className="section-heading"><span className="section-icon"><Icon name="archive" size={19} /></span><div><h2>Your archive<span className="section-count">{shown.length}</span></h2><p>Restore items to your workspace, or permanently delete what you no longer need.</p></div></header>
-    <div className="archive-toolbar">
+    {(shown.length > 0 || type !== 'all') && <div className="archive-toolbar">
       <label className="checkbox-label"><input type="checkbox" checked={allSelected} ref={(node) => { if (node) node.indeterminate = chosen.length > 0 && !allSelected }} disabled={busy || !shown.length} onChange={(event) => setSelected(event.target.checked ? new Set(shown.map((item) => item.id)) : new Set())} />Select all {shown.length} matching items</label>
       <label>Show <select value={type} disabled={busy} onChange={(event) => { setType(event.target.value); setSelected(new Set()) }}><option value="all">Tasks & notes</option><option value="task">Tasks</option><option value="note">Notes</option></select></label>
       <span role="status">{chosen.length} selected</span>
       <button className="button secondary danger" disabled={busy || !chosen.length} onClick={() => remove(chosen)}>{busy ? 'Working…' : `Delete selected${chosen.length ? ` (${chosen.length})` : ''}`}</button>
-    </div>
+    </div>}
     {result && <div className="archive-result" role={result.failed.length ? 'alert' : 'status'}>
       {result.restored ? <p>Restored “{result.restored}” to its saved section.</p> : result.restoreFailed ? <p>Could not restore this item.</p> : <p>{result.succeeded.length} item{result.succeeded.length === 1 ? '' : 's'} permanently deleted.{result.failed.length ? ` ${result.failed.length} could not be deleted and were not removed from the list.` : ''}</p>}
       {result.failed.length > 0 && <ul>{result.failed.map((item) => <li key={item.id}><strong>{item.title}</strong>: {item.message}</li>)}</ul>}
     </div>}
-    <div className="section-items">{shown.length ? shown.map((item) => <ItemRow key={item.id} item={item} onSelect={onSelect} busy={busy || busyIds.has(item.id)} showSection selected={selected.has(item.id)} onSelection={(checked) => select(item.id, checked)} onRestore={() => restore(item)} onDelete={() => remove([item])} />) : <div className="empty-section">{query ? 'No archived items match your search.' : type === 'all' ? 'No archived items. Archived tasks and notes will appear here.' : `No archived ${type}s.`}</div>}</div>
+    <div className="section-items">{shown.length ? shown.map((item) => <ItemRow key={item.id} item={item} onSelect={onSelect} busy={busy || busyIds.has(item.id)} showSection selected={selected.has(item.id)} onSelection={(checked) => select(item.id, checked)} onRestore={() => restore(item)} onDelete={() => remove([item])} />) : <div className="empty-section archive-empty"><h3>{query || type !== 'all' ? 'No matching archived items' : 'Nothing archived yet'}</h3><p>{query || type !== 'all' ? 'Try a different search or show all item types.' : 'Archive keeps tasks and notes out of your active workspace without deleting them. You can restore them here whenever you need them.'}</p>{query || type !== 'all' ? <button className="button secondary" onClick={() => { setType('all'); setSelected(new Set()); onClearSearch?.() }}>{type !== 'all' ? 'Clear filters' : 'Clear search'}</button> : !hasArchivedItems && <a className="button secondary" href="#tasks" onClick={onNavigate ? (event) => { event.preventDefault(); onNavigate() } : undefined}>Tasks &amp; notes<Icon name="arrow" size={14} /></a>}</div>}</div>
   </section>
 }
