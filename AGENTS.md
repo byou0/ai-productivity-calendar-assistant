@@ -23,7 +23,7 @@ over skill advice, and a skill does not expand the authorized task.
 | Browser acceptance tests or reproducing an interactive failure | `browser-automation`. Reuse available tooling, isolate test data and verify observed outcomes. |
 | Requested code, diff, branch, commit or pre-merge review | `code-reviewer` is required. Scope the review and verify concrete failure scenarios. |
 | Deeper behavioral, concurrency or regression investigation | `bug-hunter` when its structured investigation is warranted or explicitly requested. Default to one scan-only pass; a review does not authorize fixes or commits. |
-| PostgreSQL/Supabase schema, migrations, policies or query diagnostics | `supabase-postgres-best-practices` before relevant work. The current database is SQLite; do not apply PostgreSQL-specific changes to it. |
+| PostgreSQL/Supabase schema, migrations, policies or query diagnostics | `supabase-postgres-best-practices` before relevant work. PostgreSQL serves authenticated workspaces; SQLite remains a local-development option. Keep backend-specific changes in their respective persistence implementations. |
 
 Combine skills only where concerns overlap. For example, a Chat retry bug may
 need UI, API integration and contract/testing guidance; it does not automatically
@@ -32,7 +32,8 @@ need a visual redesign, security audit or repository-wide bug hunt.
 ## Project boundaries
 
 - Do not modify the root `README.md`; it is the class project specification.
-- Preserve the React/Vite, FastAPI and SQLite architecture. Reuse shared services,
+- Preserve the React/Vite and FastAPI architecture, authenticated PostgreSQL mode,
+  and SQLite development compatibility. Reuse shared services,
   repositories, editors and API helpers rather than creating parallel workflows.
 - Protect conversation identity, persisted questions, action journals, revisions,
   confirmations and Edit/Undo behavior. Never silently replay successful mutations.

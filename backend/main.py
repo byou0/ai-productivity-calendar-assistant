@@ -77,8 +77,8 @@ async def root():
     return {"message": "Function FastAPI"}
 
 
-# PostgreSQL is an explicit, fail-closed milestone mode. Legacy repositories and
-# the local scheduler are not mounted until their ownership migration is complete.
+# DATABASE_URL selects the owner-scoped PostgreSQL application. SQLite routers
+# and their embedded local notification scheduler are not mounted in this mode.
 import os
 from backend.postgres.database import require_production_database
 require_production_database()

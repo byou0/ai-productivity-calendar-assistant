@@ -98,7 +98,8 @@ Backend-only secrets stay in the project-root `.env`: restricted `DATABASE_URL`,
 `MIGRATION_DATABASE_URL` is administrator configuration for migrations only.
 Backend `SUPABASE_URL` must match the frontend project; retain asymmetric JWT
 verification and its configured audience. Set `NOTIFICATIONS_SCHEDULER_ENABLED=0`
-for this PostgreSQL milestone. See [backend setup](../backend/POSTGRES.md) and
+for PostgreSQL API processes; notification delivery runs in a separate worker.
+See [backend setup](../backend/POSTGRES.md) and
 [Calendar OAuth configuration](../backend/CALENDAR.md).
 
 ### Acceptance and tests
@@ -216,9 +217,9 @@ retrieve additional pages. Read-only calendars are viewable; availability-only
 calendars do not expose event details. Writable selections become the preferred
 calendar. Disconnect retains Google events and removes the app's local access.
 
-Schedule / Week switches between the agenda and a visual seven-day time grid;
+Schedule / 7 days switches between the agenda and a rolling seven-day time grid;
 the choice is remembered locally. Both share the selected range, loaded events,
-pagination and editor, without refetching on a view change. Week displays all-day
+pagination and editor, without refetching on a view change. The grid displays all-day
 events above timed duration blocks, places overlaps side by side and splits
 overnight events across dates. Scroll to see all hours; headers remain visible.
 Local labels adjust for 23-/25-hour DST days, including repeated-hour zone labels.
@@ -372,7 +373,7 @@ use distinct labels. Available Edit/Undo controls and the persisted transcript a
 Workspace buttons, filters, completion controls and Calendar controls share hover,
 pressed and focus feedback. Reduced-motion preferences disable their transitions.
 
-## Notifications (SQLite mode only)
+## Notifications
 
 The header bell shows the persistent inbox, unread count, source navigation and
 reminder settings. In-app delivery works without browser permission. Enable browser

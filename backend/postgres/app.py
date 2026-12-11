@@ -1,4 +1,4 @@
-"""Phase-one application: unported endpoints never fall back to shared SQLite."""
+"""Authenticated PostgreSQL application; unavailable endpoints never fall back to SQLite."""
 from contextlib import asynccontextmanager
 import os
 import logging
@@ -145,5 +145,5 @@ def create_app(pool=None, verifier=current_user):
         return {'status':'ready'}
     @app.api_route('/{path:path}', methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
     def not_migrated(path: str, user=Depends(verifier)):
-        return JSONResponse(status_code=503, content={'detail': {'code':'repository_not_migrated', 'message':'This endpoint is not available in the PostgreSQL milestone. No SQLite fallback was used.'}})
+        return JSONResponse(status_code=503, content={'detail': {'code':'repository_not_migrated', 'message':'This endpoint is not supported in PostgreSQL mode. No SQLite fallback was used.'}})
     return app

@@ -1,8 +1,9 @@
 # Backend
 
-FastAPI serves the dashboard and Chat APIs. SQLite stores application records,
-conversation history, action results, and pending interactions. Manual edits and
-agent actions share the record services and repository validation.
+FastAPI serves the dashboard and Chat APIs. Authenticated PostgreSQL workspaces
+store application records, conversation history, action results, and pending
+interactions with owner isolation. SQLite remains available for single-workspace
+local development. Manual edits and agent actions reuse shared validation and services.
 
 `DATABASE_URL` selects the authenticated PostgreSQL backend. Production API,
 worker, secret and redirect configuration is documented in
@@ -140,7 +141,11 @@ item/reminder IDs return 404; successful deletion returns 204.
 
 ## Chat and agent actions
 
-Available tools:
+The following tool list describes SQLite development mode. PostgreSQL uses an
+explicit capability allowlist; permanent item deletion is manual-only there.
+See [POSTGRES.md](POSTGRES.md) for supported PostgreSQL operations.
+
+Available SQLite tools:
 
 - Read: `find_items`, `get_item`, `get_capture`, `list_reminders`, `get_reminder`.
 - Write: `create_item`, `update_item`, `delete_item`, `create_reminder`,
@@ -317,6 +322,9 @@ in [experiments/google_calendar](experiments/google_calendar/README.md).
 
 ## Usage statistics
 
+These persisted diagnostics and the CLI below apply to SQLite development mode.
+PostgreSQL does not currently persist usage diagnostics.
+
 1. Set `AI_USAGE_LOG=1` in the root `.env` and restart FastAPI.
 2. Send a Chat message and read the `ai_turn_usage` JSON in the backend terminal.
 3. Copy its `turn_id` and inspect it from the repository root:
@@ -367,7 +375,7 @@ and `ai/` contains the provider, tool contracts, policy and usage diagnostics.
 ## Notifications
 
 The bell shows a persistent inbox with read/unread state and source navigation.
-APScheduler wakes a database-backed processor every 15 seconds; no user schedules
+APScheduler wakes a database-backed processor; no user schedules
 are stored only in memory. New dated tasks and scheduled routines can opt into
 relative reminders, including within existing AI confirmations. No passive routine
 or undated intention acquires an inferred trigger. Google reminder settings are
@@ -375,7 +383,9 @@ checked before app alerts are enabled for an event.
 
 See [NOTIFICATIONS.md](NOTIFICATIONS.md) for endpoints, timing/Undo behavior,
 `NOTIFICATIONS_SCHEDULER_ENABLED`, optional `SQLITE_DATABASE_PATH`, and the
-single-profile deployment boundary. Web Push and email are not implemented.
+SQLite single-profile boundary and PostgreSQL worker configuration. Railway's combined
+worker polls notifications every 60 seconds; the standalone worker defaults to 15 seconds.
+Web Push and email are not implemented.
 
 ## Railway deployment
 

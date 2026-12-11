@@ -191,7 +191,16 @@ The API uses only `DATABASE_URL` and verified Supabase JWT identity. Rules, inbo
 python -m backend.notification_worker
 ```
 
-APScheduler wakes every 15 seconds, starting immediately. The database, not APScheduler memory, owns all schedules and delivery state. Multiple workers are safe: bounded dispatch locks owner rows with `SKIP LOCKED`, then records a five-minute token-fenced owner lease. Processing checks that lease and rule revision in each publishing transaction. A stopped worker's work is recoverable after lease expiry. Each dispatch claims at most ten owners, and each owner processes at most 100 rules and five Calendar reads. This is polling with bounded lag, not precise real-time delivery.
+The standalone notification worker wakes every 15 seconds, starting immediately.
+Railway uses `python -m backend.background_worker` to combine notification dispatch
+and temporary-conversation cleanup, with `NOTIFICATION_POLL_INTERVAL_SECONDS=60`;
+see [RAILWAY.md](RAILWAY.md). The database, not APScheduler memory, owns all schedules
+and delivery state. Multiple workers are safe: bounded dispatch locks owner rows
+with `SKIP LOCKED`, then records a five-minute token-fenced owner lease. Processing
+checks that lease and rule revision in each publishing transaction. A stopped
+worker's work is recoverable after lease expiry. Each dispatch claims at most ten
+owners, and each owner processes at most 100 rules and five Calendar reads. This
+is polling with bounded lag, not precise real-time delivery.
 
 The worker uses two restricted connections:
 

@@ -444,8 +444,9 @@ already sent to Google cannot retract that external request.
 AI event creation/rescheduling checks overlaps on the selected calendar. Consent
 allows the fixed conflicts; materially changed conflicts require review again.
 Supported creation/update Undo uses saved event IDs and ETags. Delete Undo is
-unavailable. App notification delivery/rules and OCR are still unmigrated; enabled
-notification dependencies fail explicitly rather than using SQLite.
+unavailable. Owner-scoped screenshot import and app notification rules/delivery are
+supported; notification delivery requires migration 0005 and a running worker.
+See [SCREENSHOT_IMPORT.md](SCREENSHOT_IMPORT.md) and [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 Manual acceptance checks before deployment:
 

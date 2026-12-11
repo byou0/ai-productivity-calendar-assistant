@@ -119,7 +119,6 @@ def update_in_transaction(conn, user, ident, data, timezone_name=None):
 def delete(pool, user, ident, expected_revision=None):
     with owned_transaction(pool, user) as conn:
         row = get(conn, user, ident, lock=True)
-        view(row)  # Do not silently cascade recurrence before that repository is migrated.
         if expected_revision is not None and row['revision'] != expected_revision:
             raise RecordConflict('This record changed. Reload it before deleting.')
         conn.execute('DELETE FROM app.items WHERE owner_id=%s AND id=%s AND revision=%s', (user.id, ident, row['revision']))

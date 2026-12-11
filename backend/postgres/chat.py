@@ -103,7 +103,7 @@ class Chat:
             def execute(call):
                 try:
                     if call.name not in ALLOWED:
-                        result = error('feature_unavailable','This tool is not migrated. No changes were made; do not claim success.')
+                        result = error('feature_unavailable','This tool is not supported in this workspace. No changes were made; do not claim success.')
                     elif call.name in READS or call.name in calendar_tools.READS: result = self.read(call.name,call.arguments,turn['timezone'])
                     elif call.name=='propose_creation_batch':
                         from backend.postgres.creation_batches import stage

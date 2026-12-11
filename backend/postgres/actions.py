@@ -79,7 +79,7 @@ class Actions:
         return blocks
 
     def stage(self, turn, name, arguments):
-        if name not in WRITES: return error('feature_unavailable','That operation is not migrated. No changes were made.')
+        if name not in WRITES: return error('feature_unavailable','That operation is not supported in this workspace. No changes were made.')
         try: args = (calendar_tools.WRITES.get(name) or write_tools.MODELS[name]).model_validate_json(arguments)
         except ValidationError as failure:
             result=error('invalid_arguments','Correct the listed fields before restaging; nothing was saved.')

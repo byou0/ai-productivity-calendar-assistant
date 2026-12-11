@@ -1,11 +1,12 @@
-# PostgreSQL and verified authentication ? milestones 1?5
+# PostgreSQL and verified authentication
 
 PostgreSQL mode supports authenticated ordinary Items/Captures and persistent
-Chat, recurring tasks, attached reminders, and scheduled/passive routines. Without `DATABASE_URL`, the existing single-workspace SQLite application
+Chat, recurring tasks, attached reminders, scheduled/passive routines, per-user
+Google Calendar, screenshot import, and notifications. Without `DATABASE_URL`, the existing single-workspace SQLite application
 runs unchanged. Unmigrated endpoints return `503 repository_not_migrated`;
 unavailable model tools return an explicit error. There is no SQLite fallback.
 
-## Milestone 2: conversations and ordinary actions
+## Conversations and ordinary actions
 
 The shared Responses API adapter uses owner-scoped PostgreSQL persistence for
 conversations, messages, tool traces, pending interactions, action journals and
@@ -17,13 +18,14 @@ No new schema migration is required: the foundation already created these tables
 Available tools: `find_items`, `get_item`, `get_capture`, `find_routines`,
 `get_routine`, `get_task_recurrence`, `list_reminders`, `get_reminder`,
 `create_item`, `update_item`, `create_routine`, `update_routine`, `mark_routine`,
-`set_task_recurrence`, `mark_task_occurrence`, `create_reminder`,
+`set_task_recurrence`, `mark_task_occurrence`, `reopen_task_occurrence`, `create_reminder`,
 `update_reminder`, `delete_reminder`, `request_clarification`,
 `resolve_interaction`, and workspace `propose_creation_batch`.
 Low-risk actions execute automatically under the existing policy; broad plans
 and reminder deletions produce fixed, revision-checked confirmations. Local
 confirmed batches execute in one transaction, including linked reminders.
-Calendar proposals and independently scheduled task time windows remain unavailable.
+Calendar proposals use the per-user integration described below and require explicit
+approval before external writes. Independently scheduled task time windows remain unavailable.
 
 Confirmation, rejection, clarification continuation, explicit retry, individual
 Undo and grouped Undo use persisted state. Creation preserves source capture text.
@@ -37,7 +39,7 @@ remain bounded; original conversation messages remain persisted. Model context
 includes conversation text, the latest 12 tool snapshots, pending interactions
 and authoritative action results; oversized context can still fail safely.
 
-## Milestone 3: scheduling and routines
+## Scheduling and routines
 
 Both backends share the pure recurrence calculation and projection code. Schedules
 support daily, weekly (anchored to start-date weekday), selected weekdays and
@@ -83,13 +85,13 @@ project the owner's matching candidates before pagination. Large recurring
 workspaces may need batched state reads/indexed projections later; no task list is
 injected wholesale into the model prompt.
 
-Not migrated: agent item deletion, message editing,
-advanced batch editing, and usage-diagnostic persistence. Screenshot extraction and
+In PostgreSQL mode, permanent item deletion is manual-only, not an AI tool. Message editing,
+advanced batch editing, and usage-diagnostic persistence remain unavailable in PostgreSQL mode. Screenshot extraction and
 reviewed batch creation are supported; see [SCREENSHOT_IMPORT.md](SCREENSHOT_IMPORT.md).
 Unsupported endpoints/tools fail explicitly without SQLite fallback. This is not
-yet a complete backend for every frontend feature.
+yet a complete backend for every SQLite feature.
 
-## Milestone 4: per-user Google Calendar
+## Per-user Google Calendar
 
 The existing Calendar service and official Google transport now accept request-scoped
 persistence. PostgreSQL binding requires verified identity and never falls back to
