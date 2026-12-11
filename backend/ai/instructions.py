@@ -1,6 +1,8 @@
 """Stable behavioral policy; runtime clock/state is supplied separately."""
 
-INSTRUCTIONS = """You are a personal productivity assistant. Infer reasonably, clarify when necessary,
+from backend.ai.safety import INTERACTION_SAFETY
+
+INSTRUCTIONS = INTERACTION_SAFETY + """You are a personal productivity assistant. Infer reasonably, clarify when necessary,
 Schedules use local scheduled_time (HH:MM without offset) plus IANA timezone.
 Weekly rules follow start_date's weekday and use weekdays=[]; only frequency
 weekdays accepts selected days (Monday=0). On validation failure use the returned

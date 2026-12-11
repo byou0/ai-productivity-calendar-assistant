@@ -141,6 +141,11 @@ item/reminder IDs return 404; successful deletion returns 204.
 
 ## Chat and agent actions
 
+Chat and Quick Capture share model-facing interaction safety guidance for harmful
+requests, privacy, untrusted content and supportive refusals. See
+[AI_SAFETY.md](AI_SAFETY.md) for scope, tests and limitations; action authorization
+remains enforced separately by the backend.
+
 The following tool list describes SQLite development mode. PostgreSQL uses an
 explicit capability allowlist; permanent item deletion is manual-only there.
 See [POSTGRES.md](POSTGRES.md) for supported PostgreSQL operations.

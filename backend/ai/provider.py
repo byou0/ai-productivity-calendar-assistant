@@ -126,7 +126,7 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
                 for content in output.content
             )
             if refusal:
-                return "I can’t help with that request. You can start another conversation about a different approach."
+                return "I can’t help with that request, but I can help with a safer alternative. You can continue here."
             raise ProviderFailure("empty_response", "No reply was returned. Your message is saved; you can retry it.")
         return text
     except AuthenticationError:
