@@ -364,3 +364,8 @@ input[type="checkbox"] { accent-color: #65865d; width: 14px; height: 14px; margi
   .item-body, .item-open, .calendar-event, .calendar-view-tabs button, .conversation-link,
   .calendar-week-event, .chat-interaction-history summary { transition: none; }
 }
+
+.task-view-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.task-view-controls .item-type-filter { margin-bottom: 0; min-width: 0; }
+.task-view-controls select { max-width: 100%; }
+@media (max-width: 480px) { .task-view-controls .item-type-filter { flex: 1 1 140px; } }

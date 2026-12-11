@@ -15,6 +15,7 @@ import ItemEditor from './components/ItemEditor'
 import NotificationCenter from './components/NotificationCenter'
 import OverviewCalendar from './components/OverviewCalendar'
 import Icon from './components/Icon'
+import { taskViewOptions, withTaskOptions, selectTaskPriorities, importantTasks } from './utils/priorities'
 import { localDateKey, sections } from './utils/dates'
 import { completionPatch, filterWorkspaceItems, itemsInSection, sortItems, sortFocus, mergeItemResults } from './utils/items'
 import { bindChatState } from './utils/chat'
@@ -32,22 +33,23 @@ const pages = {
 }
 
 function currentPage() {
-  const hash = window.location.hash.slice(1).split('/')[0]
+  const hash = window.location.hash.slice(1).split('?')[0].split('/')[0]
   return pages[hash] ? hash : 'overview'
 }
 
 function currentFilter() {
-  const value = window.location.hash.slice(1).split('/')[1]
+  const value = window.location.hash.slice(1).split('?')[0].split('/')[1]
   return ['in_focus', 'on_horizon', 'cleared'].includes(value) ? value : 'all'
 }
 
 function currentTypeFilter() {
-  const value = window.location.hash.slice(1).split('/')[2]
+  const value = window.location.hash.slice(1).split('?')[0].split('/')[2]
   return ['task', 'note'].includes(value) ? value : 'all'
 }
 
 function workspaceHash(page, section = 'all', type = 'all') {
-  return `${page}${section !== 'all' || type !== 'all' ? `/${section}` : ''}${type !== 'all' ? `/${type}` : ''}`
+  const hash = `${page}${section !== 'all' || type !== 'all' ? `/${section}` : ''}${type !== 'all' ? `/${type}` : ''}`
+  return withTaskOptions(hash, taskViewOptions(window.location.hash))
 }
 
 export default function App({ account = null, onLogout } = {}) {
@@ -61,6 +63,7 @@ export default function App({ account = null, onLogout } = {}) {
   const [retry, setRetry] = useState(0)
   const [taskFilter, setTaskFilter] = useState(currentFilter)
   const [typeFilter, setTypeFilter] = useState(currentTypeFilter)
+  const [taskOptions, setTaskOptions] = useState(() => taskViewOptions(window.location.hash))
   const [loadErrors, setLoadErrors] = useState({})
   const [navOpen, setNavOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -108,7 +111,7 @@ export default function App({ account = null, onLogout } = {}) {
     const changePage = () => {
       viewVersion.current += 1
       setRetainedCompletions({})
-      setPage(currentPage()); setTaskFilter(currentFilter()); setTypeFilter(currentTypeFilter()); setNavOpen(false); setNotice(null)
+      setPage(currentPage()); setTaskFilter(currentFilter()); setTypeFilter(currentTypeFilter()); setTaskOptions(taskViewOptions(window.location.hash)); setNavOpen(false); setNotice(null)
     }
     window.addEventListener('hashchange', changePage)
     return () => window.removeEventListener('hashchange', changePage)
@@ -310,16 +313,22 @@ export default function App({ account = null, onLogout } = {}) {
     onProcess: processThought, onDiscuss: discuss,
   }
   const filteredTasks = filterWorkspaceItems(visible, taskFilter, retainedCompletions, typeFilter)
-  const taskItems = taskFilter === 'in_focus' ? sortFocus(filteredTasks, new Date(), retainedCompletions) : filteredTasks
+  const taskItems = selectTaskPriorities(taskFilter === 'in_focus' ? sortFocus(filteredTasks, new Date(), retainedCompletions) : filteredTasks, taskOptions)
   const sectionItems = taskItems
   const clearedView = <ClearedList key={`cleared:${query}:${typeFilter}`} query={query} type={typeFilter}
     refreshKey={`${retry}:${itemChanges.current}`} listProps={{ ...listProps, onSelect: openClearedItem }} />
   function renderTypeFilter() {
-    return <label className="item-type-filter">Show<select value={typeFilter} onChange={(event) => {
+    const changeOptions = (next) => {
+      setTaskOptions(next)
+      window.location.hash = withTaskOptions(workspaceHash(page, taskFilter, typeFilter), next)
+    }
+    return <div className="task-view-controls"><label className="item-type-filter">Show<select value={typeFilter} onChange={(event) => {
       const type = event.target.value
       setTypeFilter(type)
       window.location.hash = workspaceHash(page, taskFilter, type)
     }}><option value="all">Tasks &amp; notes</option><option value="task">Tasks only</option><option value="note">Notes only</option></select></label>
+      {taskFilter !== 'cleared' && <><label className="item-type-filter">Priority<select value={taskOptions.priority} onChange={(event) => changeOptions({ ...taskOptions, priority: event.target.value })}><option value="all">All priorities</option><option value="important">High &amp; Urgent tasks</option>{['urgent', 'high', 'normal', 'low'].map((priority) => <option key={priority} value={priority}>{priority[0].toUpperCase() + priority.slice(1)} tasks</option>)}</select></label><label className="item-type-filter">Sort by<select value={taskOptions.sort} onChange={(event) => changeOptions({ ...taskOptions, sort: event.target.value })}><option value="default">Default order</option><option value="deadline">Deadline</option><option value="priority">Priority, then deadline</option></select></label>{taskOptions.priority !== 'all' && <button className="button secondary" onClick={() => changeOptions({ ...taskOptions, priority: 'all' })}>Clear priority filter</button>}</>}
+    </div>
   }
   function clearSearch() {
     setQuery('')
@@ -365,7 +374,7 @@ export default function App({ account = null, onLogout } = {}) {
         <div className="save-status" role="status">{notice && <><span>{notice.message}</span>{notice.occurrence && <button type="button" className="text-button" disabled={busyIds.has(notice.occurrence.parent_item_id)} onClick={() => reopenOccurrence(notice.occurrence)}>Undo completion</button>}{notice.itemId && <button type="button" className="button secondary receipt-open" data-open-saved-item onClick={() => { const item = items.find((entry) => entry.id === notice.itemId); if (item) openItem(item) }}>{notice.itemType === 'task' ? 'Open task' : 'Open item'}</button>}{notice.destination && <button type="button" className="text-button" onClick={() => navigate(notice.destination === 'archive' ? 'archive' : notice.destination === 'inbox' ? 'inbox' : 'tasks', notice.destination === 'archive' || notice.destination === 'inbox' ? 'all' : notice.destination)}>Go to {notice.destination === 'archive' ? 'Archive' : sections[notice.destination]}</button>}<button type="button" className="notice-dismiss" aria-label="Dismiss notification" onClick={() => setNotice(null)}><Icon name="close" size={12} /></button></>}</div>
         {Object.entries(loadErrors).map(([area, message]) => <div key={area} className="error-banner" role="alert"><div><strong>{area === 'archive' ? 'Archive could not be refreshed.' : 'Active items could not be refreshed.'}</strong><p>{message} {ready ? 'Available items are still shown.' : 'Try again to load this part of your workspace.'}</p></div><button className="button secondary" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>)}
         {loading && !ready ? <div className="loading-layout" role="status"><span className="sr-only">Loading your workspace</span><div /><div /><div /></div> : !ready ? <div className="connection-empty"><Icon name="leaf" size={32} /><h2>Your workspace is waiting.</h2><p>Reconnect to see your saved thoughts and tasks.</p></div> : <>
-          {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('section', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('section', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><div className="overview-side-stack"><RoutinesPreview onOpen={() => navigate('routines')} /><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div></div>}
+          {page === 'overview' && <div className="dashboard-grid"><div className="overview-sections"><ItemList {...listProps} title="In Focus" subtitle="A little attention goes a long way." icon="tasks" tone="green" items={focused} preview onViewAll={() => navigate('section', 'in_focus')} emptyText={query ? 'No matching items.' : 'Choose something you want to give attention to.'} /><ItemList {...listProps} title="On the Horizon" subtitle="Not now doesn’t mean never." icon="leaf" tone="sand" items={horizon} preview onViewAll={() => navigate('section', 'on_horizon')} emptyText={query ? 'No matching items.' : 'Keep your longer-term intentions in sight.'} /><div className="inbox-section"><ItemList {...listProps} title="Thought Inbox" subtitle="Loose ends, lightbulbs, and things to sort out." icon="inbox" tone="blue" items={inbox} preview onViewAll={() => navigate('inbox')} emptyText={query ? 'No matching thoughts.' : 'Nothing to untangle yet. Capture a thought above.'} /><p className="workspace-footnote"><Icon name="leaf" size={14} />You don’t have to organize everything today.</p></div></div><div className="overview-side-stack">{importantTasks(visible).length > 0 && <ItemList {...listProps} title="High-priority work" subtitle="Your High and Urgent tasks. Priority does not change deadlines." items={importantTasks(visible)} preview showSection onViewAll={() => { navigate('tasks'); window.location.hash = withTaskOptions('tasks', { priority: 'important', sort: 'priority' }) }} />}<RoutinesPreview onOpen={() => navigate('routines')} /><OverviewCalendar items={active} day={day} onDayChange={setDay} onSelect={listProps.onSelect} onCalendarOpen={openCalendar} /></div></div>}
           {page === 'inbox' && <div className="list-page"><div className="page-callout"><Icon name="inbox" /><p>Choose a type and destination for your thought, or discuss it with AI. Your original capture stays intact.</p></div><ItemList {...listProps} title="Waiting to be worked through" subtitle="No expiry date. No pressure." icon="inbox" tone="blue" items={inbox} emptyText={query ? 'No matching thoughts.' : 'A clear inbox. Capture your next thought above.'} /></div>}
           {page === 'tasks' && <div className="list-page"><div className="filter-tabs" aria-label="Task sections">{[['all', 'All active'], ['in_focus', 'In Focus'], ['on_horizon', 'On the Horizon'], ['cleared', 'Cleared']].map(([id, label]) => <button key={id} aria-pressed={taskFilter === id} className={taskFilter === id ? 'selected' : ''} onClick={() => {
                 if (id !== taskFilter) {

@@ -86,7 +86,7 @@ class CreateItem(Action):
 
 
 ItemField = Literal['title', 'description', 'type', 'section', 'section_mode', 'completed', 'archived',
-                    'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text']
+                    'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text', 'priority']
 ReminderField = Literal['remind_date', 'remind_at', 'remind_text', 'timezone', 'status']
 
 
@@ -109,6 +109,16 @@ class UpdateItem(ItemTarget):
     changes: list[ItemChange] = Field(min_length=1, max_length=14)
     section_origin: Literal['explicit', 'inferred', 'default']
     classification_reason: Literal['deadline', 'urgency', 'explicit', 'none'] = 'none'
+    priority_origin: Literal['explicit'] | None = None
+
+    @model_validator(mode='after')
+    def explicit_priority(self):
+        priorities = [change.value for change in self.changes if change.field == 'priority']
+        if priorities and self.priority_origin != 'explicit':
+            raise ValueError('Change priority only at the user\'s explicit request; set priority_origin=explicit.')
+        if any(value not in ('low', 'normal', 'high', 'urgent') for value in priorities):
+            raise ValueError('Priority must be low, normal, high or urgent.')
+        return self
 
 
 class ReminderTarget(Action):

@@ -247,7 +247,7 @@ contract; AI submission/action deduplication uses the existing durable journal.
 Calendar and notification delivery are independent. No PostgreSQL migration is
 included. History date ranges for passive marks use UTC dates.
 
-## Manual task priority
+## Task priority
 
 `POST /items` and `PATCH /items/{id}` accept `priority`: `low`, `normal`, `high`
 or `urgent`. Omitted creation priority defaults to `normal`; omitted PATCH
@@ -257,6 +257,11 @@ timestamps or content; existing records receive Normal.
 
 Manual task creation/editing exposes the same four levels. Non-Normal task cards
 show a restrained badge; notes and Normal tasks add no priority badge. Priority
-does not affect sorting, categories, recurrence, reminders or scheduling. It is
-not advertised as an AI write parameter; AI mutations preserve it, and legacy
-Undo snapshots treat an absent priority as the former implicit Normal default.
+does not change categories, recurrence, reminders or scheduling. Tasks & notes
+offers optional priority filtering and sorting; the existing default order remains
+unchanged. Overview shows open High/Urgent work using the same task records.
+AI recommendations consider saved priority alongside deadlines without changing
+it. Explicit requests can update an existing task through `update_item` with
+`priority_origin=explicit`; automatic assignments and creation-time AI priorities
+remain unsupported. Omitted priorities are preserved, and legacy Undo snapshots
+treat an absent priority as the former implicit Normal default.
