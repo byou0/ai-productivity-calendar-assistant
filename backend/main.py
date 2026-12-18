@@ -37,6 +37,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
+from backend.api.daily_brief import router as daily_brief_router
+app.include_router(daily_brief_router())
 app.include_router(captures_router)
 app.include_router(reminders_router)
 app.include_router(chat_router)

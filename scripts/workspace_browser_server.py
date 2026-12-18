@@ -28,6 +28,7 @@ if __name__ == '__main__':
         os.environ.update(DATABASE_URL='', APP_ENV='development', SQLITE_DATABASE_PATH=str(Path(folder)/'workspace.sqlite3'),
             NOTIFICATIONS_SCHEDULER_ENABLED='0', CHAT_TEMP_CLEANUP_ENABLED='0', AI_USAGE_LOG='0', OPENAI_API_KEY='mocked-local-only')
         from backend.main import app
+        from backend.services.daily_brief import Selection
         @app.get('/__workspace_acceptance__', include_in_schema=False)
         def acceptance_mode():
             return {'mode':'disposable-sqlite-with-mocked-providers'}
@@ -41,7 +42,7 @@ if __name__ == '__main__':
         suggestion = dict(kind='note', title='Acceptance screenshot note', description='A source-backed thought',
             location=None, due_date=None, due_time=None, start_date=None, start_time=None, end_date=None,
             end_time=None, all_day=False, timezone=None, source_text='Acceptance screenshot note', warnings=[])
-        with patch('backend.services.chat.generate_reply', side_effect=reply), patch('backend.api.screenshot_import.OpenAI') as vision:
+        with patch('backend.services.daily_brief.model_select', side_effect=lambda rows: Selection(items=[{'key':row['key'],'reason':row['reasons'][0]} for row in rows[:3]])), patch('backend.services.chat.generate_reply', side_effect=reply), patch('backend.api.screenshot_import.OpenAI') as vision:
             vision.return_value.__enter__.return_value.responses.create.return_value = SimpleNamespace(
                 status='completed', output_text=json.dumps({'suggestions':[suggestion], 'warnings':[]}))
             import uvicorn

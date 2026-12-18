@@ -110,3 +110,12 @@
 }
 
 
+
+.daily-brief > div { flex: 1; min-width: 0; }
+.brief-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.brief-details, .brief-options { margin-top: 12px; font-size: 13px; }
+.brief-details summary, .brief-options summary { cursor: pointer; padding-block: 6px; }
+.brief-details ul { padding-left: 20px; }
+.brief-details li { margin-block: 10px; }
+.brief-details li span { display: block; line-height: 1.6; }
+.brief-options label { margin-top: 8px; }

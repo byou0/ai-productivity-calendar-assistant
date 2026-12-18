@@ -1,0 +1,40 @@
+.public-page { background: var(--canvas, #f7f7f2); color: var(--ink); min-height: 100dvh; }
+.public-header, .public-footer { max-width: 1200px; margin: auto; padding: 28px 40px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.public-header nav, .public-footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+.public-page a { color: inherit; text-underline-offset: 4px; }
+.public-page .button { text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 16px; }
+.public-brand { font-weight: 650; font-size: 26px; letter-spacing: -1px; text-decoration: none; }
+.public-brand span { margin-left: 10px; color: var(--accent); }
+.public-hero { max-width: 1200px; margin: auto; padding: 96px 40px 100px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 64px; align-items: center; }
+.public-intro { font-size: 14px; color: var(--secondary-ink); margin-bottom: 22px; }
+.public-hero h1 { font: 400 clamp(44px, 6vw, 80px)/1.08 Georgia, serif; letter-spacing: -3px; margin-bottom: 28px; }
+.public-description { font-size: 19px; line-height: 1.7; max-width: 530px; }
+.public-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 22px; margin-top: 32px; }
+.public-actions .button { padding: 15px 22px; }
+.public-note { font-size: 13px; margin-top: 24px; color: var(--secondary-ink); }
+.public-illustration { position: relative; min-height: 360px; }
+.paper { position: absolute; inset: 24px 15px 24px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.paper-back { transform: rotate(-9deg); background: var(--interaction-selected); }
+.paper-front { transform: rotate(4deg); padding: 42px 30px; box-shadow: 0 18px 55px #34452a0d; }
+.paper-label { font: 28px Georgia, serif; }
+.paper-line { height: 1px; background: var(--line); margin-top: 28px; width: 90%; }
+.paper-line.short { width: 60%; }
+.paper-check { display: flex; gap: 15px; margin-top: 30px; color: var(--accent); font-size: 19px; }
+.paper-check span { font-size: 15px; }
+.public-orbit { position: absolute; height: 78px; width: 78px; border: 1px solid var(--accent); border-radius: 50%; bottom: 0; right: 0; background: var(--surface); }
+.public-features { max-width: 1120px; margin: auto; padding: 50px 0 70px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; }
+.public-features h2 { font-size: 20px; margin-bottom: 14px; }
+.public-features p, .public-calendar p { line-height: 1.8; color: var(--secondary-ink); margin-bottom: 14px; }
+.public-calendar { max-width: 1120px; margin: auto; padding: 55px 36px; background: var(--interaction-selected); border-radius: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 60px; }
+.public-calendar h2, .public-closing h2 { font: 36px/1.25 Georgia, serif; max-width: 420px; }
+.public-closing { max-width: 1120px; margin: auto; padding: 72px 0; display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.public-footer { border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+.public-legal { max-width: 780px; margin: auto; padding: 64px 32px 80px; }
+.public-legal h1 { font: 48px Georgia, serif; margin-bottom: 28px; }
+.public-legal h2 { margin: 30px 0 12px; font-size: 21px; }
+.public-legal p { line-height: 1.85; }
+.public-skip { position: absolute; top: -100px; }
+.public-skip:focus { top: 10px; left: 10px; padding: 12px; background: var(--surface); z-index: 10; }
+.public-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 1150px) { .public-features, .public-closing { margin-inline: 40px; } .public-calendar { margin-inline: 40px; } }
+@media (max-width: 760px) { .public-header, .public-footer { padding: 20px; gap: 16px; } .public-header nav { gap: 10px; } .public-header nav > a:first-child { display: none; } .public-hero { grid-template-columns: 1fr; padding: 56px 24px; gap: 36px; } .public-hero h1 { letter-spacing: -1.8px; } .public-illustration { min-height: 260px; max-width: 340px; width: 100%; margin: auto; } .paper-front { padding: 30px; } .public-features { grid-template-columns: 1fr; margin: 0 24px; gap: 32px; padding-block: 36px; } .public-calendar { grid-template-columns: 1fr; margin: 0 16px; padding: 32px 24px; gap: 14px; } .public-closing { margin: 0 24px; flex-wrap: wrap; padding-block: 48px; } .public-calendar h2, .public-closing h2 { font-size: 30px; } .public-footer nav { gap: 14px; } }

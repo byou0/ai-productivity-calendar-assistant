@@ -238,6 +238,8 @@ def initialize_database() -> None:
         initialize_routines(conn)
         from backend.repositories.notifications import initialize as initialize_notifications
         initialize_notifications(conn)
+        from backend.repositories.daily_brief import initialize as initialize_daily_briefs
+        initialize_daily_briefs(conn)
         conn.execute("""UPDATE conversations SET last_user_activity_at=coalesce(
             (SELECT max(created_at) FROM chat_messages WHERE conversation_id=conversations.id AND role='user'),created_at)
             WHERE last_user_activity_at IS NULL""")

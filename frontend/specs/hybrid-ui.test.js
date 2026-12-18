@@ -81,9 +81,9 @@ test('recurrence is authoritative in both the brief and task row, including shor
 test('brief is compact deterministic information, with useful loading/incomplete/empty states', () => {
   const html = props => renderToStaticMarkup(createElement(Brief, { items: [], onOpen() {}, ...props }))
   assert.match(html({}), /Daily brief/); assert.match(html({}), /No dated tasks/)
-  assert.match(html({ loading: true }), /Checking saved deadlines/)
-  assert.match(html({ incomplete: true }), /refresh is incomplete/)
-  assert.match(html({}), /No AI ranking/); assert.doesNotMatch(html({}), /textarea|High-priority work/)
+  assert.match(html({ loading: true }), /Checking your day/)
+  assert.match(html({ incomplete: true }), /workspace reconnects/)
+  assert.doesNotMatch(html({}), /No AI ranking|America\//); assert.doesNotMatch(html({}), /textarea|High-priority work/)
 })
 
 test('selected record context is bounded, removable and read again through authorized APIs', async () => {

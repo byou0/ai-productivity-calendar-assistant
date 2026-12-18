@@ -10,8 +10,10 @@ await new Promise(resolve => { socket.onopen = resolve })
 let sequence = 0
 const pending = new Map()
 const reactErrors = []
+let pausedBriefRequest = null
 socket.onmessage = ({ data }) => {
   const value = JSON.parse(data), task = pending.get(value.id)
+  if (value.method === 'Fetch.requestPaused') pausedBriefRequest = value.params.requestId
   if (value.method === 'Runtime.consoleAPICalled' && value.params.type === 'error') { const text = value.params.args.map(argument => argument.value || argument.description || '').join(' '); if (/Encountered two children|Invalid hook|Error boundary/.test(text)) reactErrors.push(text) }
   if (task) { pending.delete(value.id); value.error ? task.reject(Error(value.error.message)) : task.resolve(value.result) }
 }
@@ -62,6 +64,9 @@ try {
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
   await until('!!document.querySelector("#quick-capture-message") && !document.querySelector("#quick-capture-message").disabled && document.body.innerText.includes("Acceptance focus task")')
   assert.equal(await evaluate('Boolean(window.fixture)'),false)
+  await until('document.querySelector(".daily-brief")?.textContent.includes("AI-assisted")')
+  await evaluate('document.querySelector(".brief-details").open=true')
+  assert.equal(await evaluate('document.querySelector(".brief-details").textContent.includes("Acceptance focus task")'),true)
   await shot('overview')
   await send('#quick-capture-message','Discuss an acceptance thought')
   const chatsBefore=await request('/chat/conversations')
@@ -120,6 +125,20 @@ try {
   assert.equal((await request('/items')).filter(row=>row.title==='Acceptance screenshot note').length,1)
   await shot('screenshot-saved')
   await click('.quick-capture-panel-header','Hide screenshot import')
+  // Hold the real brief HTTP response while editing a real record. Old suggestions
+  // must disappear as soon as the item snapshot changes, before the new reply arrives.
+  await until('!document.querySelector(".brief-meta button").disabled')
+  await call('Fetch.enable',{patterns:[{urlPattern:'*/daily-brief*',requestStage:'Response'}]})
+  await evaluate(`[...document.querySelectorAll('button.item-body')].find(button=>button.textContent.includes('Acceptance focus task')).click()`)
+  await until('!!document.querySelector(".item-editor-actions")')
+  await fill('.item-dialog form textarea','Revised focus item')
+  await click('.item-editor-actions','Save changes')
+  await until('[...document.querySelectorAll(".item-title")].some(node=>node.textContent.includes("Revised focus item"))')
+  for(let count=0; !pausedBriefRequest && count<50;count++) await new Promise(resolve=>setTimeout(resolve,100))
+  assert.ok(pausedBriefRequest,'New brief response is deliberately held for the stale-reference check')
+  assert.equal(await evaluate('document.querySelector(".daily-brief").textContent.includes("Acceptance focus task")'),false)
+  await call('Fetch.continueRequest',{requestId:pausedBriefRequest});await call('Fetch.disable')
+  await until('!document.querySelector(".brief-meta button").disabled')
   for(const [width,height] of [[768,900],[390,844],[360,740]]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true)

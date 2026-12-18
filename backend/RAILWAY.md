@@ -157,9 +157,8 @@ Do not increase replicas without checking Supabase's pooler/connection limits.
 ## Vercel frontend and OAuth
 
 Set Vercel **Root Directory = `frontend`**, keeping `frontend/vercel.json`.
-Do not select repository root: that would use the experimental multi-service
-configuration and force browser traffic through `/api`. Those experimental files
-remain intact as an alternative, not the chosen deployment path.
+Select `frontend`, not the repository-root multi-service configuration. Browser
+requests use the Railway HTTPS root configured by VITE_API_URL.
 
 Set only public build-time values:
 

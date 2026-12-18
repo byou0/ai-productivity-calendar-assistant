@@ -10,6 +10,7 @@ const request = createRequest(baseUrl, { token: accessToken, unauthorized: (sent
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  dailyBrief: (body, signal) => request(`/daily-brief?${itemTimezone()}`, { method: 'POST', body, signal }),
   notifications: (offset = 0, signal) => request(`/notifications?offset=${offset}&limit=30`, { signal }),
   notificationRead: (id, read) => request(`/notifications/${id}/read`, { method: 'PATCH', body: { read } }),
   dismissNotification: (id) => request(`/notifications/${id}`, { method: 'DELETE' }),

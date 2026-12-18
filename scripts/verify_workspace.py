@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 MAINTAINED = [
+    'backend.postgres.tests.test_daily_brief',
     'backend.postgres.tests.test_redesign_safeguards',
     'backend.postgres.tests.test_temporary_lifecycle',
     'backend.postgres.tests.test_beta_sqlite_approval',

@@ -121,6 +121,8 @@ def create_app(pool=None, verifier=current_user):
     def capture_detail(ident: int, user=Depends(verifier), pool=Depends(db)):
         return checked(items.get_capture, pool, user, ident)
     app.include_router(router)
+    from backend.api.daily_brief import router as daily_brief_router
+    app.include_router(daily_brief_router(verifier, db))
     from backend.postgres.chat_routes import router as chat_router
     app.include_router(chat_router(verifier,db))
     from backend.postgres.scheduling_routes import router as scheduling_router

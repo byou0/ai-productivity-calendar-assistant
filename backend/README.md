@@ -10,23 +10,16 @@ worker, secret and redirect configuration is documented in
 [DEPLOYMENT.md](DEPLOYMENT.md); notification operations are in
 [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
-## Run
+## Operation
 
-From the repository root, after the [initial setup](../README.md#run-locally):
+The Railway API uses `backend.railway_app:app` through the repository Dockerfile.
+The separate combined worker uses `python -m backend.background_worker`.
+See [RAILWAY.md](RAILWAY.md) for startup, health checks and service credentials;
+[TESTING.md](TESTING.md) documents isolated regression tooling.
 
-```powershell
-.\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
-```
-
-Run as `backend.main:app` from the root rather than launching `main.py` directly.
-Interactive request/response schemas: http://127.0.0.1:8000/docs.
-
-Google Calendar's optional backend endpoints, OAuth setup, request examples and
-limitations are documented in [CALENDAR.md](CALENDAR.md). Use
-http://localhost:8000/docs for its browser-bound OAuth flow, or connect through the
-React Calendar page on localhost. Calendar events remain separate from local tasks
-and reminders. Chat and Quick Capture use the same Calendar services through
-validated agent tools.
+Calendar OAuth and event operations are documented in [CALENDAR.md](CALENDAR.md).
+Calendar events remain separate from tasks and reminders. Chat and Quick Capture
+use the same Calendar services through validated agent tools.
 
 ## Configuration
 
@@ -50,7 +43,8 @@ records are sent to OpenAI with `store=False`.
 
 | Method | Route | Operation |
 | --- | --- | --- |
-| GET | `/` | Health message |
+| GET | `/health/live`, `/health/ready` | PostgreSQL process and database readiness |
+| POST | `/daily-brief` | Read-only grounded brief and owner-scoped cache |
 | POST / GET | `/items` | Create / list tasks and notes |
 | GET / PATCH / DELETE | `/items/{id}` | Retrieve / update / delete an item |
 | POST | `/captures` | Preserve text and create an editable Inbox note |
@@ -146,14 +140,14 @@ requests, privacy, untrusted content and supportive refusals. See
 [AI_SAFETY.md](AI_SAFETY.md) for scope, tests and limitations; action authorization
 remains enforced separately by the backend.
 
-The following tool list describes SQLite development mode. PostgreSQL uses an
-explicit capability allowlist; permanent item deletion is manual-only there.
+Permanent item deletion is manual-only in both persistence modes. PostgreSQL
+uses an explicit owner-scoped capability allowlist.
 See [POSTGRES.md](POSTGRES.md) for supported PostgreSQL operations.
 
-Available SQLite tools:
+Common agent tools:
 
 - Read: `find_items`, `get_item`, `get_capture`, `list_reminders`, `get_reminder`.
-- Write: `create_item`, `update_item`, `delete_item`, `create_reminder`,
+- Write: `create_item`, `update_item`, `create_reminder`,
   `update_reminder`, `delete_reminder`.
 - Interactions: `request_clarification`, `resolve_interaction`.
 - Calendar read: `calendar_status` (includes preferred calendar), `list_calendars`,
@@ -317,13 +311,12 @@ staged changes remain unapplied. This completion check does not increase the too
 budget. Fresh search results already contain item IDs/revisions for updates;
 another detail read is needed only for missing or stale information.
 Committed outcomes remain visible if their final summary fails.
-Full history and journals remain in SQLite; model-facing snapshots are compacted
+Full history and journals remain in the configured database; model-facing snapshots are compacted
 without dropping dialogue, IDs, revisions or pending interactions.
 
-The database is `backend/productivity.sqlite3`. Startup creates missing tables and
-applies supported additive upgrades while retaining records. Keep database files
-and credentials out of version control. Standalone Calendar scripts are documented
-in [experiments/google_calendar](experiments/google_calendar/README.md).
+SQLite mode stores its local workspace in `backend/productivity.sqlite3` and
+applies additive upgrades at startup. PostgreSQL uses separately applied migrations
+and validates them at startup. Keep database files and credentials out of version control.
 
 ## Usage statistics
 
