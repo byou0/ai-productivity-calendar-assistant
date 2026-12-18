@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Icon from './Icon'
 import { bindChatState, shouldSubmitChatKey } from '../utils/chat'
 import RecurrenceFields from './RecurrenceFields'
 import PriorityField from './PriorityField'
 import { newScheduleFromDue } from '../utils/recurrence'
 
-export default function QuickCapture({ onCreate, disabled, embedded = false }) {
+export default function QuickCapture({ onCreate, disabled, embedded = false, onOpen }) {
   const [chatStorage] = useState(bindChatState)
   const { read: readChatState, write: writeChatState } = chatStorage
   const [text, setText] = useState(() => readChatState('manual.text', ''))
@@ -17,20 +17,24 @@ export default function QuickCapture({ onCreate, disabled, embedded = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [savedItem, setSavedItem] = useState(null)
+  const submitting = useRef(false)
 
   async function submit(event) {
     event.preventDefault()
-    if (!text.trim() || busy || disabled) return
+    if (!text.trim() || busy || disabled || submitting.current) return
+    submitting.current = true
     setBusy(true); setError(''); setMessage('')
     try {
       if (taskMode && recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) throw new Error('Choose at least one weekday.')
-      await onCreate(text, taskMode ? { section, priority, due_date: recurrence ? null : dueDate || null, ...(recurrence ? { recurrence_schedule: recurrence } : {}) } : null)
+      const saved = await onCreate(text, taskMode ? { section, priority, due_date: recurrence ? null : dueDate || null, ...(recurrence ? { recurrence_schedule: recurrence } : {}) } : null)
       setPriority('normal'); writeChatState('manual.priority', null)
       setRecurrence(null); writeChatState('manual.recurrence', null)
       setText(''); setDueDate(''); writeChatState('manual.text', null); writeChatState('manual.dueDate', null)
-      setMessage(taskMode ? 'Task added to your workspace.' : 'Thought saved to your inbox.')
+      setSavedItem(saved || null)
+      setMessage(saved ? `Saved ${saved.title}${taskMode ? '' : ' to Thought Inbox'}.` : taskMode ? 'Task added to your workspace.' : 'Thought saved to your inbox.')
     } catch (error) { setError(error.message) }
-    finally { setBusy(false) }
+    finally { submitting.current = false; setBusy(false) }
   }
 
   return <form className="capture-box" onSubmit={submit}>
@@ -50,6 +54,6 @@ export default function QuickCapture({ onCreate, disabled, embedded = false }) {
       <div className="capture-footer"><label className="checkbox-label"><input type="checkbox" checked={taskMode} onChange={(e) => { setTaskMode(e.target.checked); writeChatState('manual.taskMode', e.target.checked) }} />Add as a task</label><button className="button primary" disabled={!text.trim()} type="submit">{busy ? 'Saving…' : taskMode ? 'Add task' : 'Capture thought'}<Icon name="arrow" size={16} /></button></div>
     </fieldset>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    <p className="capture-message" role="status">{message}</p>
+    <p className="capture-message" role="status">{message}{savedItem && onOpen && <button className="button secondary" type="button" onClick={() => onOpen(savedItem)}>Open {savedItem.type === 'task' ? 'task' : 'note'}</button>}</p>
   </form>
 }

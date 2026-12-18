@@ -70,9 +70,13 @@ def action_block(row, result=None):
         section = (result.get('after') or {}).get('section')
         if section:
             assumptions.append({'field': 'section', 'origin': args['section_origin'], 'show_to_user': False, 'explanation': 'Section selected from the request: ' + {'in_focus': 'In Focus', 'on_horizon': 'On the Horizon', 'inbox': 'Thought Inbox', 'cleared': 'Cleared'}[section] + '.'})
+    fallback = 'Cancelled' if row['status'] == 'cancelled' else 'Failed' if row['status'] == 'failed' else 'Awaiting approval'
+    summary = result.get('summary') or (fallback + ': ' + title)
+    if row['status'] == 'failed' and title not in summary:
+        summary += ': ' + title
     return {'type': 'action_result', 'action_id': row['id'], 'source_turn_id': row['turn_id'], 'operation': row['operation'],
             'outcome': 'skipped' if result.get('skipped') else 'uncertain' if result.get('uncertain') else None,
-            'status': 'processing' if row['status'] in ('ready', 'executing') else row['status'], 'summary': result.get('summary', 'Cancelled: '+title if row['status'] == 'cancelled' else 'Awaiting approval: '+title),
+            'status': 'processing' if row['status'] in ('ready', 'executing') else row['status'], 'summary': summary,
             'resource_kind': target_kind(row['operation']), 'resource_id': result.get('resource_id'),
             'before': result.get('before'), 'after': result.get('after'),
             'assumptions': assumptions,
@@ -112,7 +116,9 @@ def context(turn):
 
 
 def stage(turn, operation, arguments, *, connection=None, prepared=None):
-    model = write_tools.MODELS.get(operation) or calendar_tools.WRITES[operation]
+    model = write_tools.MODELS.get(operation) or calendar_tools.WRITES.get(operation)
+    if model is None:
+        return error('feature_unavailable', 'That operation is not available to the assistant. Permanent task deletion is manual-only.')
     try:
         parsed = model.model_validate_json(arguments)
     except ValidationError as failure:
@@ -318,6 +324,8 @@ def _execute_rows(connection, source_turn, rows):
         before = after = None
         connection.execute('SAVEPOINT agent_action')
         try:
+            if operation == 'delete_item':
+                raise records.RecordConflict('Permanent task deletion is manual-only. Use the authorized task interface.')
             validate_targets(connection, args, updated)
             kind = target_kind(operation)
             if operation in routine_actions.OPERATIONS:

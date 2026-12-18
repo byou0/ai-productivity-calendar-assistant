@@ -1,4 +1,6 @@
 // Authentication boundaries fence requests and user-dependent browser state.
+const leaveHandlers = new Set()
+export function onWorkspaceLeave(handler) { leaveHandlers.add(handler); return () => leaveHandlers.delete(handler) }
 let owner = 'sqlite'
 let epoch = 0
 let controller = new AbortController()
@@ -10,6 +12,7 @@ export function workspaceScope() {
 }
 export function changeWorkspace(next) {
   if (next === owner) return
+  if (next === 'anonymous') for (const handler of leaveHandlers) handler(workspaceScope())
   const clearRoute = epoch > 0
   controller.abort()
   owner = next; epoch += 1; controller = new AbortController()

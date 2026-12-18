@@ -6,10 +6,12 @@ import { recurrenceLabel } from '../utils/recurrence'
 import { useState } from 'react'
 import ReminderChoice from './ReminderChoice'
 import { readChatState, writeChatState } from '../utils/chat'
-import { confirmationReview, confirmationEventTime } from '../utils/confirmation'
+import { confirmationReview, confirmationEventTime, calendarReview, actionLabel } from '../utils/confirmation'
 
 function previewDetails(action) {
   const args = action.arguments || {}
+  const calendar = calendarReview(action)
+  if (calendar) return <><span>Calendar: {calendar.destination}</span>{calendar.before && <span className="review-time"><b>Before</b> {confirmationEventTime(calendar.before) || eventLabel(calendar.before)}</span>}{calendar.after && action.operation !== 'delete_calendar_event' && <span className="review-time"><b>{calendar.before ? 'After' : 'When'}</b> {confirmationEventTime(calendar.after) || eventLabel(calendar.after)}</span>}{calendar.changes.map(([field, value]) => <span className="review-time" key={field}>{field[0].toUpperCase() + field.slice(1)}: {calendar.before?.[field] || 'None'} {'\u2192'} {value == null ? 'Clear' : String(value)}</span>)}</>
   const schedule = args.routine?.schedule || args.item?.recurrence_schedule
   const cadence = schedule ? [schedule.frequency === 'monthly' ? `Monthly on day ${schedule.day_of_month}` : schedule.frequency === 'weekdays' ? schedule.weekdays.map((day) => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][day]).join(', ') : schedule.frequency, `starting ${schedule.start_date}`, schedule.scheduled_time, schedule.timezone].filter(Boolean).join(' · ') : ''
   if (args.item) return [sections[args.item.section] || 'Thought Inbox', cadence || scheduleLabel(args.item)].filter(Boolean).join(' · ')
@@ -35,7 +37,7 @@ function actionDetails(block) {
 
 function interactionPreview(block) {
   return Boolean(block.preview?.length) && <ul>{block.preview.map((action) => <li key={action.action_id}>
-    {action.operation.replaceAll('_', ' ')}: {action.title || `record ${action.target_id || 'to be created'}`}
+    {actionLabel(action.operation)}: {action.title || `record ${action.target_id || 'to be created'}`}
     <p className="field-hint">{previewDetails(action)}</p>
     {Boolean(action.possible_duplicates?.length) && <p className="field-hint">A similarly titled record already exists. Review before including this item.</p>}
   </li>)}</ul>
@@ -56,7 +58,6 @@ function ReminderConfirmation({ block, onControl, busy, selection, selectedContr
   const [choices, setChoices] = useState(() => readChatState(`notification.choices.${block.interaction_id}`, {}))
   const [creations, setCreations] = useState(() => readChatState(`creation.choices.${block.interaction_id}`, {}))
   const review = confirmationReview(block.preview, creations, compactCreationReview)
-  const batch = block.preview.filter((action) => action.creation_batch)
   const creationPayload = review.choices
   const offers = review.selected.filter((action) => action.reminder_offer)
   const payload = offers.filter((action) => (choices[action.action_id] || action.reminder_offer).enabled).map((action) => {
@@ -67,10 +68,13 @@ function ReminderConfirmation({ block, onControl, busy, selection, selectedContr
     const next = { ...creations, [id]: { ...creations[id], ...fields } }
     setCreations(next); writeChatState(`creation.choices.${block.interaction_id}`, next)
   }
-  return <><strong>{review.selected.length ? `${review.label}?` : 'Select at least one item to save.'}</strong>{interactionPreview({ preview: review.selected })}{!compactCreationReview && batch.map((action) => <fieldset className="plain-fieldset" key={action.action_id} disabled={busy || Boolean(selection)}>
-    <label className="checkbox-label"><input type="checkbox" checked={creations[action.action_id]?.included !== false} onChange={(event) => changeCreation(action.action_id, { included: event.target.checked })} />Include {action.title || action.operation.replaceAll('_', ' ')}</label>
-    {creations[action.action_id]?.included === false && <small className="field-hint">Excluded — select to include again.</small>}{action.operation !== 'create_reminder' && <label>Title<input maxLength={500} value={creations[action.action_id]?.title ?? action.title ?? ''} onChange={(event) => changeCreation(action.action_id, { title: event.target.value })} /></label>}
-  </fieldset>)}{offers.map((action) => <ReminderChoice key={action.action_id}
+  return <><strong>{review.selected.length ? `${review.label}?` : 'Select at least one item to save.'}</strong><div className="review-rows">{review.rows.map((action) => <fieldset className="review-row plain-fieldset" data-excluded={!action.included || undefined} key={action.action_id} disabled={busy || Boolean(selection)}>
+    <div className="review-row-heading">{action.creation_batch && !compactCreationReview && <input type="checkbox" aria-label={`Include ${action.title}`} checked={action.included} onChange={(event) => changeCreation(action.action_id, { included: event.target.checked })} />}<strong>{action.title || 'Untitled item'}</strong><span>{action.included ? actionLabel(action.operation) : 'Excluded — select to include again'}</span></div>
+    <div className="field-hint">{previewDetails(action)}</div>
+    {action.operation === 'update_calendar_event' && <p className="field-hint">To change these details, cancel and ask for a revised proposal. Update event approves only this preview.</p>}
+    {Boolean(action.possible_duplicates?.length) && <p className="field-hint">A similarly titled record already exists. Review before including this item.</p>}
+    {action.creation_batch && !compactCreationReview && action.operation !== 'create_reminder' && <details><summary>Edit title</summary><label>Title<input maxLength={500} value={creations[action.action_id]?.title ?? action.title ?? ''} onChange={(event) => changeCreation(action.action_id, { title: event.target.value })} /></label></details>}
+  </fieldset>)}</div>{offers.map((action) => <ReminderChoice key={action.action_id}
     label={`Add an app reminder for ${action.title || 'this action'}`} disabled={busy || Boolean(selection)}
     dateOnly={!action.arguments?.item?.due_at && !action.arguments?.event?.start?.date_time && !(action.arguments?.routine?.schedule || action.arguments?.item?.recurrence_schedule)?.scheduled_time}
     value={choices[action.action_id] || action.reminder_offer} onChange={(value) => {
@@ -93,7 +97,7 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
       groups.set(source, new Set([...(groups.get(source) || []), block.action_id]))
     }
   }
-  return <div className="response-blocks">{[...groups].filter(([, ids]) => ids.size > 1).map(([turnId, ids]) => <button key={turnId} className="text-button" disabled={busy || !onUndo} onClick={() => onUndo({ turnId })}>Undo workspace actions ({ids.size})</button>)}{envelope.blocks.map((block, index) => {
+  return <div className="response-blocks">{[...groups].filter(([, ids]) => ids.size > 1).map(([turnId, ids]) => <button key={turnId} className="button secondary" disabled={busy || !onUndo} onClick={() => onUndo({ turnId })}>Undo workspace actions ({ids.size})</button>)}{envelope.blocks.map((block, index) => {
     if (block.type === 'text') return clarificationQuestions.has(plainQuestion(block.text)) ? null : <p className="chat-text" key={index}>{renderChatText(block.text)}</p>
     if (block.type === 'error') return <div className="chat-reply-error" role="alert" key={index}><p>{block.message}</p>{block.retryable && onRetry && <button className="button secondary" disabled={busy} onClick={onRetry}>Retry reply</button>}</div>
     if (block.type === 'action_result') {
@@ -107,8 +111,8 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
         {!block.undone && block.notification && <p className="field-hint">{block.notification.status === 'saved' ? 'App reminder saved. Manage it in Notifications.' : block.notification.message}</p>}
         {visibleAssumptions(block.assumptions).map((assumption, position) => <p className="field-hint" key={position}>{assumption.explanation}</p>)}
         {Boolean(block.controls?.length) && <div className="action-controls">
-          {block.controls.filter((control) => control.kind === 'edit').map((control) => <button key={control.id} className="text-button" disabled={busy || !onEdit} onClick={() => onEdit(block)}>{control.label}</button>)}
-          {block.controls.filter((control) => control.kind === 'undo').map((control) => <button key={control.id} className="text-button" disabled={busy || !onUndo} onClick={() => onUndo({ actionId: block.action_id })}>{control.label || 'Undo'}</button>)}
+          {block.controls.filter((control) => control.kind === 'edit').map((control) => <button key={control.id} className="button secondary" disabled={busy || !onEdit} onClick={() => onEdit(block)}>{block.resource_kind === 'item' ? block.after?.type === 'task' ? 'Open task' : 'Open note' : control.label}</button>)}
+          {block.controls.filter((control) => control.kind === 'undo').map((control) => <button key={control.id} className="button secondary" disabled={busy || !onUndo} onClick={() => onUndo({ actionId: block.action_id })}>{control.label || 'Undo'}</button>)}
         </div>}
       </div>
     }
@@ -121,10 +125,10 @@ export default function ResponseBlocks({ envelope, onRetry, onControl, onUndo, o
       </details>
       const selection = selectedControl?.interactionId === block.interaction_id
       return <div className={clarification ? 'chat-clarification' : 'chat-interaction'} key={block.interaction_id} data-state={block.status} aria-busy={Boolean(pending && selection && busy)}>
-        {clarification ? <p className="chat-text">{renderChatText(block.question)}</p> : !(block.preview || []).some((action) => action.reminder_offer || action.creation_batch) && <strong>{block.question}</strong>}
+        {!clarification && !block.preview?.length && <strong>{block.question}</strong>}{clarification && <p className="chat-text">{renderChatText(block.question)}</p>}
         {pending && Boolean(block.invalid_items?.length) && <div className="inline-error" role="status"><p>{block.invalid_items.length} rejected item(s) are excluded from this confirmation. Confirm saves only the valid items; cancel to correct the rejected items.</p><ul>{block.invalid_items.map((item, index) => <li key={`${item.action_key || item.index}-${index}`}><strong>{item.title}</strong>{item.errors.map((error, position) => <p className="field-hint" key={position}>{error.path?.length ? `${error.path.join('.')}: ` : ''}{error.reason}</p>)}</li>)}</ul></div>}
-        {!pending && clarification && block.preview?.length ? <details className="chat-interaction-history"><summary>Original context</summary>{interactionPreview(block)}</details> : pending && !(block.preview || []).some((action) => action.reminder_offer || action.creation_batch) && interactionPreview(block)}
-          {pending && ((block.preview || []).some((action) => action.reminder_offer || action.creation_batch) && !clarification
+        {!pending && clarification && block.preview?.length ? <details className="chat-interaction-history"><summary>Original context</summary>{interactionPreview(block)}</details> : pending && clarification && interactionPreview(block)}
+          {pending && (Boolean(block.preview?.length) && !clarification
           ? <ReminderConfirmation block={block} onControl={onControl} busy={busy} selection={selection} selectedControl={selectedControl} compactCreationReview={compactCreationReview} />
           : interactionControls(block, onControl, busy, selection, selectedControl))}
         {clarification && !pending && block.status !== 'resolved' && <p className="field-hint">{interactionStatusLabel(block)}</p>}

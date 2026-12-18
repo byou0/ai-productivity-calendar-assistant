@@ -85,7 +85,7 @@ function History({ routine, onClose, onChanged }) {
   </dialog>
 }
 
-export default function RoutinesPage({ initialTarget, onTargetHandled, showCreateButton = true } = {}) {
+export default function RoutinesPage({ initialTarget, onTargetHandled, showCreateButton = true, onAsk } = {}) {
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -156,7 +156,7 @@ export default function RoutinesPage({ initialTarget, onTargetHandled, showCreat
       <p className={row.outstanding?.overdue ? 'routine-state routine-overdue' : 'routine-state'}>{row.schedule ? recurrenceLabel(row) : elapsedLabel(row.last_completed_at)}</p>
       <div className="routine-actions"><button className="button primary" disabled={busyId !== null || row.paused || Boolean(row.schedule && !row.outstanding)} onClick={() => act(row, 'completed')}>{!row.schedule ? 'Mark done now' : 'Complete'}</button>
         {row.schedule && <button className="button secondary" disabled={busyId !== null || !row.outstanding || row.paused} onClick={() => act(row, 'skipped')}>Skip</button>}
-        <div className="routine-management"><button className="button secondary" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="button secondary" onClick={() => setHistory(row)}>History</button><details className="routine-more"><summary aria-label={`More actions for ${row.title}`} title="More actions">More</summary><div><button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button></div></details></div>
+        <div className="routine-management"><button className="button secondary" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="button secondary" onClick={() => setHistory(row)}>History</button><details className="routine-more"><summary aria-label={`More actions for ${row.title}`} title="More actions">More</summary><div>{onAsk && <button className="text-button" onClick={() => onAsk(row)}>Ask AI about series</button>}{onAsk && row.outstanding && <button className="text-button" onClick={() => onAsk(row, row.outstanding)}>Ask AI about occurrence</button>}<button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button></div></details></div>
       </div>
     </article>)}</div>}
     {editor && <RoutineEditor routine={editor.id ? editor : null} onClose={() => setEditor(null)} onSaved={refresh} />}

@@ -4,8 +4,9 @@ import { calendarApi } from '../api/client'
 import { browserZone, calendarError, eventForm, eventPayload, localCandidates, shouldRetainOperation } from '../utils/calendar'
 import Icon from './Icon'
 import SourceReminderSettings from './SourceReminderSettings'
+import { wrapModalFocus } from '../utils/focus'
 
-export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError }) {
+export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError, onAsk }) {
   const dialog = useRef(null)
   const busyRef = useRef(false)
   const [current, setCurrent] = useState(event)
@@ -99,9 +100,10 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
   }
 
   const googleAlerts = current?.google_alerts_configured ?? Boolean(current?.google_reminders?.useDefault || current?.google_reminders?.overrides?.length)
-  return <dialog className="item-dialog calendar-event-dialog" ref={dialog} aria-labelledby="calendar-event-heading" onCancel={(e) => { e.preventDefault(); close() }}>
+  return <dialog className="item-dialog calendar-event-dialog" ref={dialog} aria-labelledby="calendar-event-heading" onCancel={(e) => { e.preventDefault(); close() }} onKeyDown={(event) => { wrapModalFocus(event, dialog.current); if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <header className="dialog-header"><h2 id="calendar-event-heading">{current ? 'Event details' : 'New event'}</h2><button className="icon-button" type="button" onClick={close} disabled={busy} aria-label="Close event"><Icon name="close" /></button></header>
     <div className="dialog-content">
+      {current && onAsk && <button className="button secondary" disabled={busy || Boolean(pending)} onClick={() => { if (dirty && !window.confirm('Discuss the saved event without saving these edits?')) return; onClose(); onAsk(current) }}>Ask AI about this event</button>}
       {!editable && <p>This event is read-only here. Changes require a writable calendar and an event organized on that calendar.</p>}
       <p className="muted">Times use {browserZone()}.</p>
       <form onSubmit={submit} className="editor-fields">

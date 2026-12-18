@@ -237,7 +237,8 @@ tempCodeRunnerFile.py
 /dev-log/
 
 # Local offline verification tests
-/backend/tests/
+/backend/tests/*
+!/backend/tests/test_quick_capture.py
 /frontend/tests/
 
 # Generated Vite dependency cache
@@ -259,3 +260,6 @@ __marimo__/
 
 # Local workspace import manifests contain private provenance identifiers.
 /backend/import-manifests/
+
+# Generated browser acceptance evidence
+/test-results/

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from './Icon'
+import { occurrenceDeadline } from '../utils/dailyBrief'
 import { deadlineState } from '../utils/items'
 import { scheduleLabel, sections } from '../utils/dates'
 import { recurrenceLabel } from '../utils/recurrence'
@@ -7,9 +8,9 @@ import { PriorityBadge } from './PriorityField'
 import ClearedRecurringTask from './ClearedRecurringTask'
 
 export function ItemRow({ item, onSelect, onToggle, busy, showSection = false, onProcess, onDiscuss, selected, onSelection, onRestore, onDelete }) {
-  // A completed occurrence must not keep showing the parent's old deadline as overdue.
-  const due = item.recurrence?.schedule ? null : scheduleLabel(item)
-  const urgency = deadlineState(item)
+  const effective = occurrenceDeadline(item)
+  const due = scheduleLabel(effective)
+  const urgency = deadlineState(effective)
   return <div className={`item-row ${item.completed_at ? 'is-complete' : ''}`}>
     {onSelection ? <label className="archive-selection"><input type="checkbox" aria-label={`Select ${item.title}`} checked={selected} disabled={busy} onChange={(event) => onSelection(event.target.checked)} /></label> : item.type === 'task' ? <button className={`task-check ${item.completed_at ? 'checked' : ''}`} disabled={busy} aria-busy={busy || undefined} onClick={(event) => { if (!item.recurrence || event.detail <= 1) onToggle(item) }} onKeyDown={(event) => { if (item.recurrence && event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault() }} aria-label={`${item.completed_at ? 'Reopen' : 'Complete'} ${item.title}`} title={item.recurrence?.schedule ? 'Complete the outstanding or next scheduled occurrence' : undefined} aria-pressed={Boolean(item.completed_at)}>{item.completed_at && <Icon name="check" size={13} />}</button> : <span className="note-mark"><Icon name="note" size={17} /></span>}
     <button className="item-body" disabled={busy} onClick={() => onSelect(item)}><span className="item-title">{item.title}{item.type === 'task' && <PriorityBadge priority={item.priority} />}</span>{item.description && <span className="item-description">{item.description}</span>}<span className="item-meta">{due && <span className={urgency ? `deadline-badge ${urgency.toLowerCase()}` : ''}><Icon name="clock" size={12} />{urgency && `${urgency}: `}{due}</span>}{showSection && <span className="section-tag">{sections[item.section]}</span>}{item.type === 'note' && <span>Note</span>}</span></button>

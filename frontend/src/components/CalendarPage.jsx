@@ -8,7 +8,7 @@ import CalendarWeek from './CalendarWeek'
 import { readCalendarView, saveCalendarView } from '../utils/calendarWeek'
 import './CalendarPage.css'
 
-export default function CalendarPage({ initialDay, initialTarget, onTargetHandled } = {}) {
+export default function CalendarPage({ initialDay, initialTarget, onTargetHandled, onAsk } = {}) {
   const [ownerScope] = useState(workspaceScope)
   const [config, setConfig] = useState(null)
   const [status, setStatus] = useState(null)
@@ -263,7 +263,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
           event.currentTarget.parentElement.querySelector(`#calendar-${next}-tab`).focus()
         }}
         onClick={() => { setView(id); saveCalendarView(id) }}>{label}</button>)}</div>
-      <div className="calendar-toolbar"><div className="calendar-buttons"><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, -7))} aria-label="Previous seven days">←</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(localDateKey())}>Today</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, 7))} aria-label="Next seven days">→</button></div><label>Starting<input type="date" value={day} onChange={(e) => { if (e.target.value) navigateDate(e.target.value) }} /></label><small>Times shown in {browserZone()}</small></div>
+      <div className="calendar-toolbar"><div className="calendar-buttons"><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, -7))} aria-label="Previous seven days">←</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(localDateKey())}>Today</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, 7))} aria-label="Next seven days">→</button></div><label>Starting<input type="date" value={day} onChange={(e) => { if (e.target.value) navigateDate(e.target.value) }} /></label><small>Times shown in {browserZone()}</small>{onAsk && <button className="button secondary" onClick={() => onAsk({ kind: 'date', label: `Calendar date: ${day} (${browserZone()}); calendar: ${selected?.title || calendarId || 'not selected'}` })}>Ask AI about this date</button>}</div>
       </div>
       {!calendarId ? <p>Choose a calendar to see its events.</p> : eventLoading ? <p role="status">Loading events…</p> : <>
         {!events.length && !error && <p>No events in these seven days.</p>}
@@ -274,7 +274,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
       </>}
     </>}
     {editor && <CalendarEventEditor accountId={config.account_id} calendar={editor.calendar} calendars={calendars}
-      event={editor.event} day={day} pending={pending} onPending={savePending} onClose={() => setEditor(null)}
+      event={editor.event} onAsk={onAsk} day={day} pending={pending} onPending={savePending} onClose={() => setEditor(null)}
       onAuthorizationError={() => setStatus((before) => ({ ...before, connected: false, requires_reauthorization: true }))}
       onSaved={(_, kind) => { setEditor(null); setNotice(`Event ${kind === 'create' ? 'created' : kind === 'delete' ? 'deleted' : 'updated'}.`); setRefresh((value) => value + 1) }} />}
   </section>

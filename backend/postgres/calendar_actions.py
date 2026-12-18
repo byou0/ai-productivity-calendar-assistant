@@ -36,6 +36,7 @@ class CalendarActions:
                 event=service.get_event(str(self.user.id),args.event_id,args.calendar_id)
                 if event['etag']!=args.expected_etag: raise CalendarFailure(409,'stale_event','Retrieve current event details before proposing this change.')
                 payload.update(_before=event,_target_title=event['title'],calendar_id=event['calendar_id'])
+                payload['_calendar_name'] = event.get('calendar_name') or event['calendar_id']
             return payload
     def rows(self,conn,turn):
         interactions=conn.execute('SELECT turn_id,payload FROM app.agent_interactions WHERE owner_id=%s AND conversation_id=%s AND (resolved_by=%s OR turn_id=%s)',(self.user.id,turn['conversation_id'],turn['id'],turn['id'])).fetchall()

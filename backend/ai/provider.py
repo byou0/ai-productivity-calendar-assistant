@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from openai import OpenAI, APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError, RateLimitError
 from backend.ai import read_tools, write_tools, usage, context
 from hashlib import sha256
-from backend.ai.instructions import INSTRUCTIONS
+from backend.ai.instructions import INSTRUCTIONS, QUICK_CAPTURE
 from backend.ai import calendar_tools, proposals
 
 
@@ -39,6 +39,8 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     local = current.astimezone(ZoneInfo(timezone))
     runtime = f"User timezone: {timezone}. Server now UTC: {current.isoformat()}. Local now: {local.isoformat()}. Message originally received at: {received_at}. Historical tool results are past snapshots; re-read for current facts."
     policy_message = {'role': 'developer', 'content': INSTRUCTIONS + '\n' + proposals.CLASSIFICATION + ('\n' + context.MODEL_CONVENTIONS if context.enabled() else '')}
+    if getattr(execute_tool, 'source', None) == 'quick_capture':
+        policy_message['content'] += '\n' + QUICK_CAPTURE
     clock_message = {'role': 'developer', 'content': runtime}
     inputs = [policy_message, *history, clock_message]
     # Preserve the original conversation budget: moving policy from instructions
