@@ -108,6 +108,7 @@ export default function NotificationCenter({ onOpen }) {
 
   useEffect(() => {
     if (!open) return
+    panel.current?.querySelector('.notification-panel button')?.focus()
     const outside = (event) => { if (!panel.current?.contains(event.target)) setOpen(false) }
     const escape = (event) => { if (event.key === 'Escape') { setOpen(false); bell.current?.focus() } }
     document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
@@ -148,8 +149,8 @@ export default function NotificationCenter({ onOpen }) {
   const more = manage ? state.rules?.has_more : state.data?.has_more
   return <div className="notification-center" ref={panel}>
     <button ref={bell} className="icon-button notification-bell" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} aria-controls="notification-panel" onClick={() => setOpen(!open)}><Icon name="bell" />{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</button>
-    {open && <section id="notification-panel" className="notification-panel" aria-label="Notifications">
-      <header><h2>Notifications</h2><button className="text-button" onClick={() => { setManage(!manage); setOffset(0); setActionError('') }}>{manage ? 'Back to notifications' : 'Manage reminders'}</button></header>
+    <section id="notification-panel" className="notification-panel motion-popover" hidden={!open} inert={!open} aria-hidden={!open} data-open={open || undefined} aria-label="Notifications">
+      <header><h2>Notifications</h2><button className="text-button" onClick={() => { setManage(!manage); setOffset(0); setActionError('') }}>{manage ? 'Back to notifications' : 'Manage reminders'}</button><button className="icon-button notification-close" aria-label="Close notifications" onClick={() => { setOpen(false); bell.current?.focus() }}><Icon name="close" /></button></header>
       {manage && <div className="notification-delivery-guidance"><h3>Delivery settings</h3><p className="field-hint">Scheduled app alerts are saved in Notifications. Each date-only rule uses its chosen local hour. Browser pop-ups are optional and only appear while Dehaze is open.</p>
       {permission === 'unsupported' ? <p className="field-hint">Browser alerts are unavailable here. In-app notifications still work.</p>
         : permission === 'denied' ? <p className="field-hint">Browser alerts are blocked. You can change this in browser settings.</p>
@@ -167,6 +168,6 @@ export default function NotificationCenter({ onOpen }) {
         <button className="button secondary" disabled={loading || !more || offset >= 5000} onClick={() => setOffset(offset + (manage ? 50 : 30))}>Next</button>
       </nav>}
       {!manage && <p className="field-hint notification-delivery-status">{permission === 'denied' ? 'Browser pop-ups blocked. In-app alerts remain available.' : permission === 'granted' && alerts ? 'Browser pop-ups enabled while Dehaze is open.' : 'In-app alerts are available here. Optional browser delivery is in Manage reminders.'}</p>}
-    </section>}
+    </section>
   </div>
 }

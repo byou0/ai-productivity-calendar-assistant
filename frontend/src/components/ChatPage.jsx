@@ -1,3 +1,4 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { features } from '../auth/config.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, calendarApi } from '../api/client'
@@ -9,7 +10,8 @@ import { conversationForDisplay } from '../utils/chatPresentation'
 import './ChatPage.css'
 import { mergeContext, contextKey, contextualMessage } from '../utils/assistant'
 
-export default function ChatPage({ active, compact = false, assistant = false, onDataChanged, onEditResource, onPromoted }) {
+export default function ChatPage({ active, compact = false, assistant = false, retainWhenInactive = false, onDataChanged, onEditResource, onPromoted }) {
+  const confirm = useConfirmation()
   const [chatStorage] = useState(bindChatState)
   const { read: readChatState, write: writeChatState } = chatStorage
   const selectedKey = selectionKey(compact)
@@ -76,12 +78,12 @@ export default function ChatPage({ active, compact = false, assistant = false, o
 
   useEffect(() => {
     if (compact) return
-    const attach = (event) => {
+    const attach = async (event) => {
       if (!chatStorage.active()) return
       if (event.detail?.intent === 'new') {
         if (inFlight.current || preparingRef.current || readChatState(`outbox.${selectedRef.current}`)) { setError('Check or safely resubmit the current message before starting a separate conversation.'); return }
         if (!selectedRef.current && readChatState(draftKey(null, false), '').trim()
-          && !window.confirm('Replace the unsent new-conversation draft? Saved conversations and their drafts will remain.')) return
+          && !await confirm('Replace the unsent new-conversation draft? Saved conversations and their drafts will remain.')) return
         writeChatState(creatingKey, null)
         writeChatState(draftKey(null, false), null)
         writeChatState('context.null', null)
@@ -100,7 +102,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
     }
     window.addEventListener('dehaze:ask', attach)
     return () => window.removeEventListener('dehaze:ask', attach)
-  }, [compact, chatStorage, readChatState, writeChatState, selectConversation, creatingKey])
+  }, [compact, chatStorage, readChatState, writeChatState, selectConversation, creatingKey, confirm])
 
   const clearExpiredCapture = useCallback((failure, id) => {
     if (!compact || !captureHasEnded(failure) || selectedRef.current !== id) return false
@@ -206,7 +208,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
   useEffect(() => {
     if (!active) return
     if (followLatest.current) messageEnd.current?.scrollIntoView({ block: 'nearest' })
-    else if (messageViewport.current) messageViewport.current.scrollTop = scrollOffset.current
+    else if (messageViewport.current) messageViewport.current.scrollTo({ top: scrollOffset.current, behavior: 'instant' })
   }, [active, messageCount, lastMessageStatus, outbox])
 
   async function newConversation() {
@@ -214,7 +216,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
     if (compact) {
       if (loading || inFlight.current || outbox || detail?.messages.at(-1)?.status === 'processing') return
       if ((selected && detail?.id !== selected || hasPendingInteraction(detail?.messages) || draft.trim() || editing || detail?.messages.at(-1)?.status === 'failed')
-          && !window.confirm('Clear this temporary workspace and its unfinished work? Saved items will be kept. Screenshot review is separate.')) return
+          && !await confirm('Clear this temporary workspace and its unfinished work? Saved items will be kept. Screenshot review is separate.')) return
       creatingRef.current = true; setCreating(true)
       try {
         if (selected) await api.retireConversation(selected)
@@ -231,7 +233,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
     if (inFlight.current || outbox) return
     // Lazy creation: opening a fresh composer does not create an empty record.
     // The previous conversation's draft and pending plan remain associated by ID.
-    if (!selected && draft.trim() && !window.confirm('Clear the unsent new-conversation draft? Saved history will remain.')) return
+    if (!selected && draft.trim() && !await confirm('Clear the unsent new-conversation draft? Saved history will remain.')) return
     writeChatState(creatingKey, null)
     writeChatState(draftKey(null, false), null)
     writeChatState('context.null', null)
@@ -254,7 +256,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
 
   async function deleteConversation() {
     if (!selected || deletingRef.current || inFlight.current || creatingRef.current) return
-    if (!window.confirm('Delete this chat, its message history, and its draft? Saved task and reminder changes will be kept. This cannot be undone.')) return
+    if (!await confirm('Delete this chat, its message history, and its draft? Saved task and reminder changes will be kept. This cannot be undone.')) return
     const id = selected
     deletingRef.current = true; setDeleting(true); setError('')
     try {
@@ -386,7 +388,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
         </div>
       </form>
   )
-  if (!active) return null
+  if (!active && !retainWhenInactive) return null
   return <section className={compact ? `chat-layout chat-compact${selected ? ' has-conversation' : ''}` : "chat-layout"} aria-label={compact ? "Quick Capture chat" : "AI Chat"}>
     {!compact && !assistant && <aside className={`chat-history ${historyOpen ? 'history-open' : ''}`}><div className="chat-history-heading"><h2>Conversations</h2><button className="button secondary mobile-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen((value) => !value)}>{historyOpen ? 'Hide history' : 'History'}</button></div><button className="button primary new-chat" onClick={newConversation} disabled={busy || creating || Boolean(outbox)}>{creating ? 'Creating…' : 'New conversation'}</button>{historyError && <p className="inline-error" role="alert">{historyError}<button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Reload history</button></p>}<nav aria-label="Saved conversations">{conversations.map((conversation) => <button key={conversation.id} className={`conversation-link ${selected === conversation.id ? 'selected' : ''}`} aria-current={selected === conversation.id ? 'page' : undefined} onClick={() => selectConversation(conversation.id)}><span>{conversation.title}</span><small>{new Date(conversation.updated_at).toLocaleDateString()}</small></button>)}</nav>{!conversations.length && !historyError && <p className="field-hint">Your conversations will be saved here.</p>}</aside>}
     <div className="chat-thread">
@@ -399,7 +401,7 @@ export default function ChatPage({ active, compact = false, assistant = false, o
       {!compact && <header className={`chat-thread-header${assistant ? ' assistant-thread-header' : ''}`}><div><h2>{detail?.id === selected ? detail.title : 'New conversation'}</h2><p>{assistant ? selected ? 'Continuing this saved conversation.' : 'A separate conversation starts with your first message.' : 'Work with your tasks, notes, reminders, and connected Google Calendar.'}</p></div>{assistant && <button className="button secondary" disabled={busy || creating || Boolean(outbox)} onClick={newConversation}>New conversation</button>}{historyError && assistant && <p role="alert">{historyError}<button className="text-button" onClick={() => setRefresh((value) => value + 1)}>Reload history</button></p>}{(selected || assistant) ? <details className="chat-conversation-menu"><summary>Conversation options</summary>{conversationPicker}{selected && <button className="text-button danger" type="button" onClick={deleteConversation} disabled={busy || creating || loading || detail?.id !== selected || latest?.status === 'processing'}>{deleting ? 'Deleting…' : 'Delete conversation'}</button>}</details> : <Icon name="chat" size={21} />}</header>}
       {archivedReadOnly && <p className="field-hint">Imported conversation history is read-only. Use New conversation to continue; saved resources remain available.</p>}
       {compact && captureNotice && <p className="field-hint" role="status">{captureNotice}</p>}
-      <div className="chat-transcript"><div className="chat-messages" ref={messageViewport} aria-label="Conversation messages" aria-busy={loading && Boolean(selected)} onScroll={(event) => { const node = event.currentTarget; scrollOffset.current = node.scrollTop; const nearEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 80; followLatest.current = nearEnd; setShowLatest(!nearEnd) }}>
+      <div className="chat-transcript"><div className="chat-messages" ref={messageViewport} aria-label="Conversation messages" aria-busy={loading && Boolean(selected)} onScroll={(event) => { if (!active) return; const node = event.currentTarget; scrollOffset.current = node.scrollTop; const nearEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 80; followLatest.current = nearEnd; setShowLatest(!nearEnd) }}>
         {!selected && !compact && <div className="chat-welcome"><Icon name="chat" size={30} /><h3>A place to work through your thoughts.</h3><p>Start a conversation to clarify an idea or plan your next steps. Your history stays in this workspace.</p></div>}
         {selected && loading && !detail && <p className="field-hint" role="status">Restoring conversation…</p>}
         {selected && !loading && !messages.length && !error && <p className="chat-start-hint">What’s on your mind?</p>}

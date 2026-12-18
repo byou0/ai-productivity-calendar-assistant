@@ -1,3 +1,4 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { wrapModalFocus, revealInvalidField } from '../utils/focus'
 import { features } from '../auth/config.js'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -16,6 +17,7 @@ import { organizationDraft } from '../utils/items'
 import { expectedPlacement, scheduleErrors, manualCreateBody } from '../utils/itemEditor'
 
 export default function ItemEditor({ item, initialType, onClose, onSave, onCreate, onRecurrenceSaved, onDelete, onAsk, onCapture }) {
+  const confirm = useConfirmation()
   const formId = useId()
   const creating = item.id == null
   const dialog = useRef(null)
@@ -78,9 +80,9 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
     return () => controller.abort()
   }, [item.capture_id])
 
-  function close() {
+  async function close() {
     if (busy || submitting.current) return
-    if (formRef.current?.dataset.dirty && !window.confirm('Close without saving your item changes?')) return
+    if (formRef.current?.dataset.dirty && !await confirm('Close without saving your item changes?')) return
     onClose()
   }
 
@@ -142,7 +144,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
 
   async function remove() {
     if (submitting.current) return
-    if (!window.confirm(`Permanently delete "${item.title}"? This cannot be undone. Its reminders and any recurrence history will also be deleted. Original capture text will be kept.`)) return
+    if (!await confirm(`Permanently delete "${item.title}"? This cannot be undone. Its reminders and any recurrence history will also be deleted. Original capture text will be kept.`)) return
     submitting.current = true; setBusy(true); setError('')
     try { await onDelete(item.id); onClose() }
     catch (error) { setError(error.message) }
@@ -186,6 +188,6 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
       {!creating && <><ReminderList item={item} />{!features.notifications && <p className="field-hint">Reminders are saved; notification delivery is not enabled in PostgreSQL mode yet.</p>}</>}
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
     </div>
-    <footer className="form-actions item-editor-actions">{onCapture && <button className="button secondary" type="button" disabled={busy} onClick={onCapture}>Quick Capture</button>}{!creating && onAsk && <button className="button secondary" type="button" disabled={busy} onClick={() => { if (formRef.current?.dataset.dirty && !window.confirm('Close without saving before discussing the saved item?')) return; onClose(); onAsk(item) }}>Ask AI</button>}<button className="button secondary" type="button" disabled={busy} onClick={close}>Cancel</button><button className="button primary" type="submit" form={formId} disabled={busy || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? type === 'note' ? 'Create note' : 'Create task' : 'Save changes'}<Icon name="check" size={15} /></button></footer>
+    <footer className="form-actions item-editor-actions">{onCapture && <button className="button secondary" type="button" disabled={busy} onClick={onCapture}>Quick Capture</button>}{!creating && onAsk && <button className="button secondary" type="button" disabled={busy} onClick={async () => { if (formRef.current?.dataset.dirty && !await confirm('Close without saving before discussing the saved item?')) return; onClose(); onAsk(item) }}>Ask AI</button>}<button className="button secondary" type="button" disabled={busy} onClick={close}>Cancel</button><button className="button primary" type="submit" form={formId} disabled={busy || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? type === 'note' ? 'Create note' : 'Create task' : 'Save changes'}<Icon name="check" size={15} /></button></footer>
   </dialog>
 }

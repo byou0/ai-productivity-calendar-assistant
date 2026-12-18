@@ -1,3 +1,4 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { scheduleForm, scheduleLabel, schedulePayload } from '../utils/dates'
@@ -5,6 +6,7 @@ import ScheduleFields from './ScheduleFields'
 import Icon from './Icon'
 
 export default function ReminderList({ item }) {
+  const confirm = useConfirmation()
   const [reminders, setReminders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -37,7 +39,7 @@ export default function ReminderList({ item }) {
   }
 
   async function change(reminder, remove = false) {
-    if (remove && !window.confirm('Delete this reminder?')) return
+    if (remove && !await confirm('Delete this reminder?')) return
     setBusy(true); setError('')
     try {
       if (remove) {

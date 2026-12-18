@@ -26,10 +26,10 @@ export default function QuickCapturePanel({ active, onCreate, disabled, onDataCh
         <button className="icon-button" type="button" aria-expanded={open} aria-controls="quick-capture-content" aria-label={open ? 'Collapse Quick Capture' : 'Expand Quick Capture'} onClick={() => setOpen((value) => !value)}><Icon name={open ? 'close' : 'plus'} size={15} /></button>
       </div>
     </header>
-    <div id="quick-capture-content" hidden={!open}>
-      <div hidden={manual}><ChatPage active={active && open && !manual} compact onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
+    <div id="quick-capture-content" className="capture-disclosure" data-open={open || undefined} inert={!open || !active} aria-hidden={!open || !active}><div className="capture-disclosure-inner">
+      <div hidden={manual}><ChatPage active={active && open && !manual} compact retainWhenInactive onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
       <div hidden={!manual}><QuickCapture embedded onOpen={onOpenItem} onCreate={onCreate} disabled={disabled} /></div>
       {features.ocr && <div id="screenshot-import-panel" hidden={!screenshot}><ScreenshotImport onAsk={onAsk} onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>}
-    </div>
+    </div></div>
   </section>
 }

@@ -1,14 +1,16 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { wrapModalFocus } from '../utils/focus'
 
-export default function ConfirmationDialog({ title, message, confirmLabel, onResolve }) {
+export default function ConfirmationDialog({ title, message, confirmLabel, cancelLabel = 'Keep current review', destructive = false, onResolve }) {
   const ref = useRef(null)
+  const titleId = useId(), messageId = useId()
   useEffect(() => {
     const opener = document.activeElement
-    ref.current.showModal()
-    return () => { if (opener?.isConnected) opener.focus() }
+    const node = ref.current
+    if (!node.open) node.showModal()
+    return () => { node.close(); if (opener?.isConnected) opener.focus() }
   }, [])
-  return <dialog className="confirmation-dialog" ref={ref} aria-labelledby="replacement-title" onCancel={(event) => { event.preventDefault(); onResolve(false) }} onKeyDown={(event) => wrapModalFocus(event, ref.current)}>
-    <h2 id="replacement-title">{title}</h2><p>{message}</p><div className="form-actions"><button className="button secondary" autoFocus onClick={() => onResolve(false)}>Keep current review</button><button className="button primary" onClick={() => onResolve(true)}>{confirmLabel}</button></div>
+  return <dialog className="confirmation-dialog" ref={ref} aria-labelledby={titleId} aria-describedby={messageId} onCancel={(event) => { event.preventDefault(); onResolve(false) }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onResolve(false) } else wrapModalFocus(event, ref.current) }}>
+    <h2 id={titleId}>{title}</h2><p id={messageId}>{message}</p><div className="form-actions"><button type="button" className="button secondary" autoFocus onClick={() => onResolve(false)}>{cancelLabel}</button><button type="button" className={`button ${destructive ? 'destructive' : 'primary'}`} onClick={() => onResolve(true)}>{confirmLabel}</button></div>
   </dialog>
 }

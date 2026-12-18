@@ -46,7 +46,7 @@ function interactionPreview(block) {
 function interactionControls(block, onControl, busy, selection, selectedControl, reminders = [], creations = [], review = null) {
   return block.controls.length > 0 && <div className="interaction-controls">{block.controls.map((control) => {
     const chosen = selection && selectedControl.controlId === control.id
-    return <button type="button" className="button secondary suggestion-button" aria-pressed={Boolean(chosen)}
+    return <button type="button" className={`button ${control.kind === 'confirm' ? 'primary' : 'secondary'} suggestion-button`} aria-pressed={Boolean(chosen)}
       disabled={busy || !onControl || selection || control.kind === 'confirm' && review && !review.valid} key={control.id}
       onClick={() => onControl(block, control, control.kind === 'confirm' ? reminders : [], control.kind === 'confirm' ? creations : [])}>
       <span>{control.kind === 'confirm' && review && !block.known_intent?.includes('overlap') ? review.label : control.label}</span>{chosen && <><Icon name="check" size={14} /><span className="suggestion-feedback" role="status">{busy ? 'Sending...' : 'Selected'}</span></>}

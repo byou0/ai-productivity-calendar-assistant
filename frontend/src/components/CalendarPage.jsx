@@ -1,3 +1,4 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { workspaceScope } from '../auth/workspace.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { baseUrl, calendarApi } from '../api/client'
@@ -9,6 +10,7 @@ import { readCalendarView, saveCalendarView } from '../utils/calendarWeek'
 import './CalendarPage.css'
 
 export default function CalendarPage({ initialDay, initialTarget, onTargetHandled, onAsk } = {}) {
+  const confirm = useConfirmation()
   const [ownerScope] = useState(workspaceScope)
   const [config, setConfig] = useState(null)
   const [status, setStatus] = useState(null)
@@ -36,8 +38,9 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
   const selected = calendars.find((entry) => entry.id === calendarId)
   const writable = ['owner', 'writer'].includes(selected?.access_role)
   const accountId = config?.account_id
-  const eventQuery = JSON.stringify([accountId, calendarId, day, refresh])
-  const events = eventResult.query === eventQuery ? eventResult.events : []
+  const eventScope = JSON.stringify([accountId, calendarId, day])
+  const eventQuery = JSON.stringify([eventScope, refresh])
+  const events = status?.connected && eventResult.scope === eventScope ? eventResult.events : []
   const eventPage = eventResult.query === eventQuery ? eventResult.page : null
   const eventLoading = Boolean(status?.connected && calendarId && eventResult.query !== eventQuery)
   const handleError = useCallback((failure) => {
@@ -89,14 +92,14 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     const version = ++requestVersion.current
     if (!accountId || !status?.connected || !calendarId) return () => controller.abort()
     calendarApi.events(accountId, { calendarId, ...agendaRange(day) }, controller.signal)
-      .then((page) => { if (version === requestVersion.current && !controller.signal.aborted) setEventResult({ query: eventQuery, events: page.events, page: page.next_page_token }) })
+      .then((page) => { if (version === requestVersion.current && !controller.signal.aborted) setEventResult({ query: eventQuery, scope: eventScope, events: page.events, page: page.next_page_token }) })
       .catch((failure) => {
         if (failure.name !== 'AbortError' && !controller.signal.aborted) {
-          handleError(failure); setEventResult({ query: eventQuery, events: [], page: null })
+          handleError(failure); setEventResult((before) => ({ query: eventQuery, scope: eventScope, events: before.scope === eventScope ? before.events : [], page: null }))
         }
       })
     return () => controller.abort()
-  }, [accountId, status?.connected, calendarId, day, eventQuery, handleError])
+  }, [accountId, status?.connected, calendarId, day, eventScope, eventQuery, handleError])
 
   useEffect(() => {
     if (!accountId || loading || !status?.connected || !initialTarget || pending) return
@@ -177,9 +180,9 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     })
   }
 
-  function disconnect() {
+  async function disconnect() {
     if (pending) { setError('Resume the unfinished event request before disconnecting.'); return }
-    if (!window.confirm('Disconnect Google Calendar from this app? Your Google events will be kept.')) return
+    if (!await confirm('Disconnect Google Calendar from this app? Your Google events will be kept.')) return
     act(async () => {
       clearInterval(authorization.current)
       const result = await calendarApi.disconnect(config.account_id)
@@ -233,13 +236,13 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     catch (failure) { setError(failure.message) }
   }
 
-  return <section className={`google-calendar ${status?.connected ? 'is-connected' : ''}`} aria-label="Google Calendar">
+  return <section className={`google-calendar ${status?.connected ? 'is-connected' : ''}`} aria-label="Google Calendar" aria-busy={loading || eventLoading || busy}>
     <div className="calendar-connection"><div><strong>{connectionLabel(status)}</strong><p className="muted">Google events stay separate from your tasks and reminders.</p></div>
       <div className="calendar-buttons"><button className="button secondary" disabled={loading || busy} onClick={() => { setLoading(true); setError(''); setRefresh((value) => value + 1) }}>Refresh</button>
         {status?.connected ? <button className="text-button" disabled={busy || loading} onClick={disconnect}>Disconnect</button>
           : <button className="button primary" disabled={loading || busy || !status?.configured} onClick={connect}>Connect Google Calendar</button>}</div>
     </div>
-    {loading && <p role="status">Loading Calendar…</p>}
+    {loading && !events.length && <p role="status">Loading Calendar…</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {canonicalUrl && <a className="button secondary" href={canonicalUrl}>Open app on {new URL(canonicalUrl).hostname}</a>}
     {notice && <p role="status">{notice}</p>}
@@ -265,7 +268,8 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
         onClick={() => { setView(id); saveCalendarView(id) }}>{label}</button>)}</div>
       <div className="calendar-toolbar"><div className="calendar-buttons"><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, -7))} aria-label="Previous seven days">←</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(localDateKey())}>Today</button><button className="button secondary" disabled={busy} onClick={() => navigateDate(shiftDate(day, 7))} aria-label="Next seven days">→</button></div><label>Starting<input type="date" value={day} onChange={(e) => { if (e.target.value) navigateDate(e.target.value) }} /></label><small>Times shown in {browserZone()}</small>{onAsk && <button className="button secondary" onClick={() => onAsk({ kind: 'date', label: `Calendar date: ${day} (${browserZone()}); calendar: ${selected?.title || calendarId || 'not selected'}` })}>Ask AI about this date</button>}</div>
       </div>
-      {!calendarId ? <p>Choose a calendar to see its events.</p> : eventLoading ? <p role="status">Loading events…</p> : <>
+      {eventLoading && events.length > 0 && <p role="status">Updating events. Your current view is kept.</p>}
+      {!calendarId ? <p>Choose a calendar to see its events.</p> : eventLoading && !events.length ? <p role="status">Loading events…</p> : <>
         {!events.length && !error && <p>No events in these seven days.</p>}
         {view === 'week' ? <div id="calendar-week-panel" role="tabpanel" aria-labelledby="calendar-week-tab"><CalendarWeek events={events} day={day} busy={busy} onSelect={detail} /></div> : <div id="calendar-schedule-panel" role="tabpanel" aria-labelledby="calendar-schedule-tab" className="calendar-agenda">{agendaDays(events, day).map((group) => <section key={group.date} className="calendar-agenda-day"><h2>{displayDate(group.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h2>
           <div>{group.events.length ? group.events.map((event) => <AgendaEvent key={event.id} event={event} busy={busy} onClick={() => detail(event)} />) : <p className="muted">No events</p>}</div>
