@@ -31,11 +31,11 @@ function RuleSettings({ rule, onSaved }) {
   </form>
 }
 
-export default function NotificationCenter({ onOpen }) {
+export default function NotificationCenter({ onOpen, embedded = false }) {
   const [boundary] = useState(workspaceScope)
   const [storage] = useState(bindChatState)
-  const [open, setOpen] = useState(false)
-  const [manage, setManage] = useState(false)
+  const [open, setOpen] = useState(embedded)
+  const [manage, setManage] = useState(embedded)
   const [offset, setOffset] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [state, setState] = useState({ key: '', data: null, rules: null, error: '' })
@@ -107,13 +107,13 @@ export default function NotificationCenter({ onOpen }) {
   }, [key, manage, offset, alerts])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || embedded) return
     panel.current?.querySelector('.notification-panel button')?.focus()
     const outside = (event) => { if (!panel.current?.contains(event.target)) setOpen(false) }
     const escape = (event) => { if (event.key === 'Escape') { setOpen(false); bell.current?.focus() } }
     document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [open])
+  }, [open, embedded])
 
   async function browserAlerts() {
     if (alerts) { setAlerts(false); storage.write('notifications.alerts', false); return }
@@ -147,10 +147,10 @@ export default function NotificationCenter({ onOpen }) {
 
   const unread = state.data?.unread_count || 0
   const more = manage ? state.rules?.has_more : state.data?.has_more
-  return <div className="notification-center" ref={panel}>
-    <button ref={bell} className="icon-button notification-bell" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} aria-controls="notification-panel" onClick={() => setOpen(!open)}><Icon name="bell" />{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</button>
+  return <div className={`notification-center ${embedded ? 'settings-notifications' : ''}`} ref={panel}>
+    {!embedded && <button ref={bell} className="icon-button notification-bell" aria-label={`Notifications, ${unread} unread`} aria-expanded={open} aria-controls="notification-panel" onClick={() => setOpen(!open)}><Icon name="bell" />{unread > 0 && <span className="notification-count">{unread > 99 ? '99+' : unread}</span>}</button>}
     <section id="notification-panel" className="notification-panel motion-popover" hidden={!open} inert={!open} aria-hidden={!open} data-open={open || undefined} aria-label="Notifications">
-      <header><h2>Notifications</h2><button className="text-button" onClick={() => { setManage(!manage); setOffset(0); setActionError('') }}>{manage ? 'Back to notifications' : 'Manage reminders'}</button><button className="icon-button notification-close" aria-label="Close notifications" onClick={() => { setOpen(false); bell.current?.focus() }}><Icon name="close" /></button></header>
+      <header><h2>Notifications</h2><button className="text-button" onClick={() => { setManage(!manage); setOffset(0); setActionError('') }}>{manage ? 'Back to notifications' : 'Manage reminders'}</button>{!embedded && <button className="icon-button notification-close" aria-label="Close notifications" onClick={() => { setOpen(false); bell.current?.focus() }}><Icon name="close" /></button>}</header>
       {manage && <div className="notification-delivery-guidance"><h3>Delivery settings</h3><p className="field-hint">Scheduled app alerts are saved in Notifications. Each date-only rule uses its chosen local hour. Browser pop-ups are optional and only appear while Dehaze is open.</p>
       {permission === 'unsupported' ? <p className="field-hint">Browser alerts are unavailable here. In-app notifications still work.</p>
         : permission === 'denied' ? <p className="field-hint">Browser alerts are blocked. You can change this in browser settings.</p>

@@ -1,3 +1,4 @@
+import { newReminderTiming } from '../settings/state.js'
 import { useConfirmation } from '../utils/confirmAction'
 import { wrapModalFocus, revealInvalidField } from '../utils/focus'
 import { features } from '../auth/config.js'
@@ -28,7 +29,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
   const initial = initialType ? organizationDraft(item, initialType) : item
   const [type, setType] = useState(initial.type)
   const [priority, setPriority] = useState(item.priority || 'normal')
-  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+  const [notification, setNotification] = useState(newReminderTiming)
   const [section, setSection] = useState(item.section_mode === 'automatic' && !initialType ? item.stored_section || initial.section : initial.section)
   const [sectionTouched, setSectionTouched] = useState(initial.section !== item.section)
   const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || (creating ? 'automatic' : 'manual'))

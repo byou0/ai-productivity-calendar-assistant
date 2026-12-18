@@ -17,7 +17,9 @@ def offer(row, zone):
     if not eligible:
         return None
     zone = (args.get('routine', {}).get('schedule') or args.get('item', {}).get('recurrence_schedule') or {}).get('timezone') or args.get('event', {}).get('start', {}).get('timezone') or zone
-    return {'action_id': row['id'], 'enabled': False, 'offset_minutes': 0, 'date_hour': 9, 'timezone': zone,
+    from backend.preferences import current
+    pref=current.get() or {}
+    return {'action_id': row['id'], 'enabled': False, 'offset_minutes': pref.get('reminder_offset_minutes',0), 'date_hour': pref.get('reminder_date_hour',9), 'timezone': zone,
             'note': 'Optional app reminder. Date-only schedules use the shown hour. Google alerts are not duplicated.'}
 
 

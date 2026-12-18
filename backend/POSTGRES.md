@@ -383,3 +383,41 @@ Calendar inclusion is an explicit account-scoped browser preference; it reads on
 the selected authorized Calendar, with bounded source records and no event writes.
 See [the frontend guide](../frontend/README.md) for interface behavior and
 [TESTING.md](TESTING.md) for verification.
+
+## User preferences (migration 0007)
+
+`0007_user_preferences.sql` adds one JSONB preference row per application owner,
+with an optimistic revision, forced RLS, and explicit owner predicates. The API
+role receives SELECT/INSERT/UPDATE only on this new table; no maintenance or
+migration privileges are introduced. Values are validated by `backend.preferences`.
+Normal defaults do not require inserting a row. Existing data is not rewritten.
+
+Apply using the existing explicit migration runner with MIGRATION_DATABASE_URL
+before deploying this backend. Startup checks require the new migration; startup
+never applies it. This implementation does not apply 0007 to any hosted database.
+
+GET/PUT `/settings` require verified JWT identity; clients cannot supply owner IDs.
+PUT includes expected_revision and returns 409 on stale writes. An authenticated
+request dependency loads the owner's settings and resets the context on completion.
+Google OAuth browser redirects/callbacks retain their existing independent ownership
+and ticket/state checks and do not require this JWT preference dependency.
+
+The upcoming-window preference overrides the legacy deployment default once saved.
+Automatic placement is computed on reads, including recurring-task projections;
+manual overrides, flexible deadlines, Inbox triage and undated bases are preserved.
+Manual new-task defaults and AI proposal normalization use the same saved preference.
+A manual default is bound as an explicit user preference before proposal review;
+changing preferences later cannot reinterpret that approved destination. Response
+detail is an enum added to model context, never an action authorization control.
+
+Tone, reminder defaults and manual-event duration are validated fields in the same
+JSON preference object. They require no migration beyond 0007. Omitted reminder
+timing uses the owner's defaults; partial rule updates preserve existing timing.
+Default suggestions remain disabled until explicitly enabled. Tone instructions
+are fixed enum values and cannot override authorization or action approvals.
+
+SQLite retains one local workspace and uses an additive user_preferences table.
+This is local-development persistence, not multi-user SQLite authentication.
+The disposable PostgreSQL preference integration test runs only with a LOCAL
+TEST_POSTGRES_ADMIN_URL; it must not target Supabase or another persistent database.
+No additional credentials or service roles are needed.

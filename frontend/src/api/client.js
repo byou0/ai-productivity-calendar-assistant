@@ -1,15 +1,18 @@
+import { organizationZone } from '../settings/state.js'
 import { createRequest } from './transport.js'
 import { auth, accessToken } from '../auth/runtime.js'
 import { createCalendarApi } from './calendar.js'
 
 export const baseUrl = (import.meta.env?.VITE_API_URL || '/api').replace(/\/$/, '')
-const itemTimezone = () => `timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`
+const itemTimezone = () => `timezone=${encodeURIComponent(organizationZone())}`
 
 const request = createRequest(baseUrl, { token: accessToken, unauthorized: (sent) => auth.rejectToken(sent) })
 
 export const calendarApi = createCalendarApi(request)
 
 export const api = {
+  settings: (signal) => request('/settings',{signal}),
+  saveSettings: (body) => request('/settings',{method:'PUT',body}),
   dailyBrief: (body, signal) => request(`/daily-brief?${itemTimezone()}`, { method: 'POST', body, signal }),
   notifications: (offset = 0, signal) => request(`/notifications?offset=${offset}&limit=30`, { signal }),
   notificationRead: (id, read) => request(`/notifications/${id}/read`, { method: 'PATCH', body: { read } }),

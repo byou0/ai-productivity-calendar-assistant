@@ -9,11 +9,12 @@ import CalendarWeek from './CalendarWeek'
 import { readCalendarView, saveCalendarView } from '../utils/calendarWeek'
 import './CalendarPage.css'
 
-export default function CalendarPage({ initialDay, initialTarget, onTargetHandled, onAsk } = {}) {
+export default function CalendarPage({ initialDay, initialTarget, onTargetHandled, onAsk, settingsOnly = false } = {}) {
   const confirm = useConfirmation()
   const [ownerScope] = useState(workspaceScope)
   const [config, setConfig] = useState(null)
   const [status, setStatus] = useState(null)
+  const [checkedAt,setCheckedAt] = useState('')
   const [calendars, setCalendars] = useState([])
   const [calendarPage, setCalendarPage] = useState(null)
   const [calendarId, setCalendarId] = useState(initialTarget?.calendarId || '')
@@ -42,7 +43,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
   const eventQuery = JSON.stringify([eventScope, refresh])
   const events = status?.connected && eventResult.scope === eventScope ? eventResult.events : []
   const eventPage = eventResult.query === eventQuery ? eventResult.page : null
-  const eventLoading = Boolean(status?.connected && calendarId && eventResult.query !== eventQuery)
+  const eventLoading = Boolean(!settingsOnly && status?.connected && calendarId && eventResult.query !== eventQuery)
   const handleError = useCallback((failure) => {
     setError(calendarError(failure))
     if (failure.status === 401 || failure.code === 'calendar_disconnected') setStatus((before) => before && ({ ...before, connected: false, requires_reauthorization: true }))
@@ -70,14 +71,14 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
         const connection = await calendarApi.status(settings.account_id, controller.signal)
         if (controller.signal.aborted) return
         setConfig((before) => before?.account_id === settings.account_id && before?.oauth_callback_uri === settings.oauth_callback_uri ? before : settings)
-        setStatus(connection)
+        setStatus(connection);setCheckedAt(new Date().toISOString())
         storage.current = operationStorage(settings.account_id)
         setPending(storage.current.load())
         if (connection.connected) {
           const page = await calendarApi.calendars(settings.account_id, null, controller.signal)
           if (controller.signal.aborted) return
           setCalendars(page.calendars); setCalendarPage(page.next_page_token)
-          setCalendarId((before) => before || connection.preferred_calendar_id || '')
+          setCalendarId((before) => settingsOnly ? connection.preferred_calendar_id || '' : before || connection.preferred_calendar_id || '')
         } else { setCalendars([]); setCalendarId(''); setEventResult({ query: null, events: [], page: null }) }
       } catch (failure) {
         if (failure.name !== 'AbortError') { setError(calendarError(failure)); if (failure.status === 401) setStatus((before) => before && ({ ...before, connected: false, requires_reauthorization: true })) }
@@ -85,12 +86,12 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     }
     load()
     return () => controller.abort()
-  }, [refresh])
+  }, [refresh, settingsOnly])
 
   useEffect(() => {
     const controller = new AbortController()
     const version = ++requestVersion.current
-    if (!accountId || !status?.connected || !calendarId) return () => controller.abort()
+    if (settingsOnly || !accountId || !status?.connected || !calendarId) return () => controller.abort()
     calendarApi.events(accountId, { calendarId, ...agendaRange(day) }, controller.signal)
       .then((page) => { if (version === requestVersion.current && !controller.signal.aborted) setEventResult({ query: eventQuery, scope: eventScope, events: page.events, page: page.next_page_token }) })
       .catch((failure) => {
@@ -99,7 +100,7 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
         }
       })
     return () => controller.abort()
-  }, [accountId, status?.connected, calendarId, day, eventScope, eventQuery, handleError])
+  }, [accountId, status?.connected, calendarId, day, eventScope, eventQuery, handleError, settingsOnly])
 
   useEffect(() => {
     if (!accountId || loading || !status?.connected || !initialTarget || pending) return
@@ -193,10 +194,17 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
   }
 
   function choose(id) {
-    setCalendarId(id); setError(''); setNotice('')
-    if (['owner', 'writer'].includes(calendars.find((entry) => entry.id === id)?.access_role)) {
-      act(async () => { await calendarApi.select(config.account_id, id) })
-    }
+    if(busyRef.current) return
+    const previous=calendarId
+    setCalendarId(id);setError('');setNotice('')
+    if (['owner','writer'].includes(calendars.find(entry=>entry.id===id)?.access_role)) {
+      act(async()=>{
+        try {
+          await calendarApi.select(config.account_id,id)
+          if(mounted.current) {setStatus(before=>({...before,preferred_calendar_id:id}));setNotice('Preferred calendar saved.')}
+        } catch(failure) {if(mounted.current)setCalendarId(previous);throw failure}
+      })
+    } else if(id) setNotice('Viewing this calendar only. Your saved write destination is unchanged.')
   }
 
   function moreCalendars() {
@@ -247,7 +255,9 @@ export default function CalendarPage({ initialDay, initialTarget, onTargetHandle
     {canonicalUrl && <a className="button secondary" href={canonicalUrl}>Open app on {new URL(canonicalUrl).hostname}</a>}
     {notice && <p role="status">{notice}</p>}
     {pending && status?.connected && <div className="calendar-recovery"><p>An event request needs recovery. Resume it before starting another write.</p><button className="button secondary" disabled={busy} onClick={() => detail(null)}>Resume request</button></div>}
-    {status?.connected && <>
+    {settingsOnly && <p className="field-hint">{checkedAt ? `Connection checked at ${new Date(checkedAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}. ` : ''}Events load on Calendar refresh; Calendar push updates are not configured here. Connection and preferred-calendar changes save separately from personal defaults.</p>}
+    {settingsOnly && status?.connected && <label className="editor-fields">Preferred writable calendar<select value={calendarId} disabled={busy || loading} onChange={event=>choose(event.target.value)}><option value="">Choose a calendar</option>{calendarId && !calendars.some(entry=>entry.id===calendarId && ['owner','writer'].includes(entry.access_role)) && <option value={calendarId}>{selected?.title || 'Saved preferred calendar'}</option>}{calendars.filter(entry=>['owner','writer'].includes(entry.access_role)).map(entry=><option key={entry.id} value={entry.id}>{entry.title}</option>)}</select>{calendarPage && <button className="button secondary" onClick={moreCalendars}>More calendars</button>}</label>}
+    {status?.connected && !settingsOnly && <>
       <div className="calendar-controls">
       <div className="calendar-toolbar"><label>Calendar<select value={calendarId} disabled={busy || loading} onChange={(e) => choose(e.target.value)}>
         <option value="">Choose a calendar</option>

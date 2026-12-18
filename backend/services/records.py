@@ -87,6 +87,11 @@ def mutate(connection, operation, data, record_id=None, expected_revision=None,
 
 def manual(operation, data=None, record_id=None, timezone_name=None):
     values = data or {}
+    from backend.preferences import current
+    pref=current.get() or {}
+    if operation == 'create_item' and values.get('type') == 'task' and 'section' not in values and pref:
+        placement=pref.get('default_placement','automatic')
+        values={**values,'section':'in_focus' if placement=='automatic' else placement,'section_mode':'automatic' if placement=='automatic' else 'manual'}
     expected = values.get('expected_revision')
     with closing(get_connection()) as connection, connection:
         connection.execute('BEGIN IMMEDIATE')

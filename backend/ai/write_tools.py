@@ -84,6 +84,22 @@ class CreateItem(Action):
     item: AgentItemCreate
     section_origin: Literal['explicit', 'inferred', 'default']
 
+    @model_validator(mode='after')
+    def placement_preference(self):
+        from backend.preferences import current
+        pref=current.get() or {}
+        if self.section_origin != 'explicit':
+            destination=pref.get('default_placement','automatic')
+            if self.item.type=='task' and self.item.section!='inbox' and destination!='automatic':
+                self.item.section=destination
+                self.item.section_mode='manual'
+                # The saved manual destination is an explicit user preference,
+                # bound into this proposal before review, not model authority.
+                self.section_origin='explicit'
+            else:
+                self.item.section_mode='automatic'
+        return self
+
 
 ItemField = Literal['title', 'description', 'type', 'section', 'section_mode', 'completed', 'archived',
                     'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text', 'priority']

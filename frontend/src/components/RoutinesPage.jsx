@@ -1,3 +1,4 @@
+import { newReminderTiming } from '../settings/state.js'
 import { wrapModalFocus } from '../utils/focus'
 import { useConfirmation } from '../utils/confirmAction'
 import { features } from '../auth/config.js'
@@ -15,7 +16,7 @@ function RoutineEditor({ routine, onClose, onSaved }) {
   const [title, setTitle] = useState(routine?.title || '')
   const [description, setDescription] = useState(routine?.description || '')
   const [schedule, setSchedule] = useState(routine?.schedule || null)
-  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+  const [notification, setNotification] = useState(newReminderTiming)
   const [busy, setBusy] = useState(false)
   const [persisted, setPersisted] = useState(false)
   const [error, setError] = useState('')

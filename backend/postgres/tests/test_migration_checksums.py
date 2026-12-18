@@ -61,7 +61,9 @@ class MigrationChecksumTests(unittest.TestCase):
             self.assertTrue(matches_checksum(data.replace(b'\n', b'\r\n'), stored), name)
         for path, digest in migrate.migration_files():
             self.assertEqual(digest, sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest())
-        check_runtime(self.runtime_pool(LEGACY_HISTORY))
+        history={path.name:digest for path,digest in migrate.migration_files()}
+        history.update(LEGACY_HISTORY)
+        check_runtime(self.runtime_pool(history))
 
     def test_runtime_still_rejects_modified_migration(self):
         with TemporaryDirectory() as folder:

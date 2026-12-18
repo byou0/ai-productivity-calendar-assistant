@@ -14,8 +14,10 @@ def now():
 
 def organization_context(timezone_name=None):
     load_dotenv(Path(__file__).resolve().parents[1] / '.env', override=False)
-    zone = ZoneInfo(timezone_name or os.getenv('ORGANIZATION_TIMEZONE', 'UTC'))
-    days = int(os.getenv('UPCOMING_WINDOW_DAYS', '7'))
+    from backend.preferences import current
+    saved=current.get() or {}
+    zone = ZoneInfo(saved.get('organization_timezone') or timezone_name or os.getenv('ORGANIZATION_TIMEZONE', 'UTC'))
+    days = saved.get('upcoming_window_days', int(os.getenv('UPCOMING_WINDOW_DAYS', '7')))
     if not 0 <= days <= 366:
         raise ValueError('UPCOMING_WINDOW_DAYS must be between 0 and 366.')
     return now().astimezone(zone).date(), days, zone

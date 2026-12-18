@@ -1,6 +1,7 @@
-// Local visual-study capture only. Requires Vite 5189 and isolated Chromium CDP 9342.
+// Actual App checks with synthetic API fixtures; local Vite 5189 and isolated CDP 9342.
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
+import { defaults as settingDefaults } from '../src/settings/state.js'
 // A fresh browser context keeps fixtures away from existing tabs and storage.
 // Start blank; request interception is enabled before any application navigation.
 const version = await (await fetch('http://127.0.0.1:9342/json/version')).json()
@@ -22,7 +23,7 @@ const pending = new Map()
 const reactErrors = []
 socket.onmessage = ({ data }) => {
   const value = JSON.parse(data), task = pending.get(value.id)
-  if (value.method === 'Runtime.consoleAPICalled' && value.params.type === 'error') { const text = value.params.args.map(argument => argument.value || argument.description || '').join(' '); if (/Encountered two children|Invalid hook|Error boundary/.test(text)) reactErrors.push(text) }
+  if (value.method === 'Runtime.consoleAPICalled' && value.params.type === 'error') { const text = value.params.args.map(argument => argument.value || argument.description || '').join(' '); reactErrors.push(text) }
   if (task) { pending.delete(value.id); value.error ? task.reject(Error(value.error.message)) : task.resolve(value.result) }
 }
 const call = (method, params = {}) => new Promise((resolve, reject) => {
@@ -56,7 +57,7 @@ const fill = (selector, value) => evaluate(`(() => {
   Object.getOwnPropertyDescriptor(node.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(node, ${JSON.stringify(value)});
   node.dispatchEvent(new Event('input', { bubbles: true }));
 })()`)
-const route = async hash => { await evaluate(`location.hash=${JSON.stringify(hash)}`); await until(`location.hash===${JSON.stringify('#' + hash)}`) }
+const route = async hash => { await evaluate(`location.hash=${JSON.stringify(hash)}`); await until(hash==='chat' ? `location.hash.startsWith('#chat')` : `location.hash===${JSON.stringify('#' + hash)}`) }
 
 const reloadApp = async () => {
  const stamp=await evaluate('performance.timeOrigin')
@@ -67,8 +68,12 @@ const phase = process.argv[2] || 'after'
 const dir = process.env.UI_REVIEW_DIR || 'frontend/ui-review'
 await fs.mkdir(dir, { recursive: true })
 const writes = []
+let preferenceRecord={values:{...settingDefaults},revision:0}
 let failedDeletion = true
 let calendarFixture=false, pauseEvents=false, failEvents=false
+let savedCalendarId='fixture-calendar',failCalendarSave=false
+let holdSettings=false
+const settingsWaiters=[]
 const eventWaiters=[]
 const taskWaiters=[]
 let pauseTask=false
@@ -92,7 +97,10 @@ socket.onmessage = async event => {
   if(!['GET','OPTIONS'].includes(request.method)) writes.push({path, method:request.method})
   let responseCode=200
   let body = []
-  if(path === '/items/9001' && request.method==='DELETE') { responseCode=failedDeletion?503:200; body=failedDeletion?{detail:'Synthetic failure: task was not deleted.'}:{} }
+  if(path === '/settings') {
+    if(request.method==='PUT'){ const {expected_revision,...values}=JSON.parse(request.postData);if(expected_revision!==preferenceRecord.revision){responseCode=409;body={detail:'Settings changed on another device. Your draft is kept.'}}else{preferenceRecord={values,revision:preferenceRecord.revision+1};body=preferenceRecord} }else {body=structuredClone(preferenceRecord);if(holdSettings)await new Promise(resolve=>settingsWaiters.push(resolve))}
+  }
+  else if(path === '/items/9001' && request.method==='DELETE') { responseCode=failedDeletion?503:200; body=failedDeletion?{detail:'Synthetic failure: task was not deleted.'}:{} }
   else if(path === '/chat/conversations') body=[{id:savedId,title:conversation(savedId).title,updated_at:fixtureTime}]
   else if(path.startsWith('/chat/conversations/')) body=conversation(path.split('/')[3])
   else if(path === '/items/9001' && request.method==='PATCH') {
@@ -102,11 +110,13 @@ socket.onmessage = async event => {
   else if(path === '/items') body = new URL(request.url).searchParams.get('archived') === 'true' ? [] : [{id:9001,title:'Prepare the prototype review and collect feedback from the engineering team',type:'task',description:'Bring the latest notes.', section:'in_focus', section_mode:'manual', priority:'high', revision:1, created_at:'2026-12-18T10:00:00Z', updated_at:'2026-12-18T10:00:00Z', completed_at:null, archived_at:null}]
   else if(path === '/daily-brief') body={summary:'Your prototype review is in Focus. There are no urgent deadlines today.',items:[],mode:'deterministic'}
   else if(path === '/notifications') body={records:[],unread_count:0,total:0}
+  else if(path === '/notifications/rules') body={records:[],has_more:false}
   else if(path === '/items/placement-policy') body={today:'2026-12-18',upcoming_window_days:7}
   else if(path === '/items/cleared') body={records:[],completed_this_week:0,has_more:false,offset:0}
   else if(calendarFixture && path==='/calendar/config') body={account_id:'fixture-account',local_development_only:false,oauth_callback_uri:'http://127.0.0.1:5189/api/calendar/callback'}
-  else if(calendarFixture && path.endsWith('/connection')) body={connected:true,configured:true,preferred_calendar_id:'fixture-calendar'}
-  else if(calendarFixture && path.endsWith('/calendars')) body={calendars:[{id:'fixture-calendar',title:'Synthetic calendar',access_role:'owner'}],next_page_token:null}
+  else if(calendarFixture && path.endsWith('/connection')) body={connected:true,configured:true,preferred_calendar_id:savedCalendarId}
+  else if(calendarFixture && path.endsWith('/calendars')) body={calendars:[{id:'fixture-calendar',title:'Synthetic calendar',access_role:'owner'},{id:'fixture-second',title:'Second calendar',access_role:'writer'}],next_page_token:null}
+  else if(calendarFixture && path.endsWith('/preferred-calendar')) {if(failCalendarSave){responseCode=503;body={detail:'Synthetic calendar preference failed.'}}else{savedCalendarId=JSON.parse(request.postData).calendar_id;body={preferred_calendar_id:savedCalendarId}}}
   else if(calendarFixture && path.endsWith('/events')) {
     if(pauseEvents) await new Promise(resolve=>eventWaiters.push(resolve))
     if(failEvents) { responseCode=503;body={detail:'Synthetic Calendar refresh failed. Your events were kept.'} }
@@ -227,7 +237,7 @@ if(phase === 'after') {
  await click('.assistant-panel','Close')
  await route(`chat/${savedId}`); await until('!!document.querySelector(".assistant-full .chat-interaction")'); await shot('approval-mobile')
  await call('Page.navigate',{url:'http://127.0.0.1:5189/home'}); await until('!!document.querySelector(".public-page")'); await shot('home-mobile')
- assert.ok(!writes.some(w=>!['/daily-brief','/items/9001'].includes(w.path)),JSON.stringify(writes))
+ assert.ok(!writes.some(w=>!['/daily-brief','/items/9001','/settings'].includes(w.path)),JSON.stringify(writes))
  assert.equal(reactErrors.length,0,reactErrors.join('\n'))
 
 
@@ -303,6 +313,117 @@ if(phase === 'after') {
   assert.equal(await evaluate('getComputedStyle(document.querySelector(".assistant-panel")).transitionDuration'),'0s')
   console.log('PASS: fluidity: repeated capture/panel reversals, retained transcript DOM/scroll, responsive composer focus, inert exits, one request for rapid task clicks, Calendar pending/failure retention and connected week grid.')
  }
+
+ if(process.env.UI_SETTINGS_REVIEW === '1') {
+  await call('Page.navigate',{url:'http://127.0.0.1:5189/#settings'});await until('!!document.querySelector(".settings-layout") && !document.querySelector(".settings-content fieldset").disabled')
+  const select=async(label,value)=>{await evaluate(`(()=>{const label=[...document.querySelectorAll('.settings-content label')].find(n=>n.textContent.startsWith(${JSON.stringify(label)}));const node=label.querySelector('select');node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('change',{bubbles:true}))})()`)}
+  await select('Appearance','dark');await click('.settings-content','Save preferences');await until('document.documentElement.dataset.appearance==="dark"')
+  await shot('settings-dark')
+  await click('.settings-nav','Tasks & Organization')
+  await select('Default placement','on_horizon');await fill('.settings-content input[type=number]','14')
+  await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content [role=status]")?.textContent==="Preferences saved."')
+  assert.equal(preferenceRecord.values.upcoming_window_days,14)
+  await reloadApp();await until('!!document.querySelector(".settings-content input[type=number]")')
+  assert.equal(await evaluate('document.querySelector(".settings-content input[type=number]").value'),'14')
+  await fill('.settings-content input[type=number]','21')
+  await route('tasks');await route('settings');await until('!!document.querySelector(".settings-content input[type=number]")')
+  assert.equal(await evaluate('document.querySelector(".settings-content input[type=number]").value'),'21')
+  preferenceRecord.revision++
+  await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content .inline-error")?.textContent.includes("another device")')
+  assert.equal(await evaluate('document.querySelector(".settings-content input[type=number]").value'),'21')
+  await click('.settings-content','Load latest settings');await until('!!document.querySelector(".confirmation-dialog[open]")')
+  await click('.confirmation-dialog','Discard and continue');await until('document.querySelector(".settings-content input[type=number]").value==="14"')
+  await click('.settings-nav','Appearance');await select('Motion','reduce');await click('.settings-content','Save preferences');await until('document.documentElement.dataset.motion==="reduce"')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".settings-nav .button")).transitionDuration'),'0s')
+  await select('Appearance','system');await click('.settings-content','Save preferences')
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await until('document.documentElement.dataset.appearance==="dark"')
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});await until('document.documentElement.dataset.appearance==="light"')
+  await select('Appearance','dark');await click('.settings-content','Save preferences');await until('document.documentElement.dataset.appearance==="dark"')
+  for(const width of [1440,820,390,360]){
+   await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600})
+   for(const label of ['Appearance','Tasks & Organization','Notifications & Reminders','Calendar & Scheduling','AI Assistant','Account & Data']){
+    await click('.settings-nav',label)
+    assert.ok(await evaluate(`document.documentElement.scrollWidth<=${width}`),label+' fits '+width)
+   }
+   if(width===390){await click('.settings-nav','Appearance');await shot('settings-mobile')}
+  }
+  await click('.topbar','Toggle navigation');await until('document.querySelector(".nav-toggle").getAttribute("aria-expanded")==="true"')
+  await click('nav','Settings');await until('!!document.querySelector(".settings-layout")')
+  await route('tasks');await until('[...document.querySelectorAll("button")].some(b=>b.textContent==="Create Task")');await click('body','Create Task');await until('!!document.querySelector(".item-dialog[open]")')
+  assert.equal(await evaluate('document.querySelector(".item-dialog select").value'),'on_horizon')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".dialog-header")).backgroundColor'),await evaluate('getComputedStyle(document.querySelector(".item-dialog")).backgroundColor')); await shot('settings-dark-editor');await click('.item-dialog','Cancel')
+  await route('overview');await click('.topbar','Ask AI');await until('document.querySelector(".assistant-panel").open');assert.equal(await evaluate('getComputedStyle(document.querySelector(".assistant-panel .chat-composer")).backgroundColor'),await evaluate('getComputedStyle(document.querySelector(".assistant-panel")).backgroundColor')); await shot('settings-dark-assistant');await click('.assistant-panel','Close')
+  await call('Page.navigate',{url:'http://127.0.0.1:5189/home'});await until('!!document.querySelector(".public-page")')
+  assert.equal(await evaluate('document.documentElement.dataset.appearance'),'dark');await shot('settings-dark-public')
+  console.log('PASS: Settings saves/reload, draft retention, stale revision recovery, default placement, system/dark/light/reduced motion, all six categories at four widths; synthetic backend only.')
+ }
+
+ if(process.env.UI_SETTINGS_REFINEMENT === '1') {
+  calendarFixture=true
+  await call('Page.navigate',{url:'http://127.0.0.1:5189/#settings'});await until('!!document.querySelector(".settings-layout") && !document.querySelector(".settings-content fieldset").disabled')
+  const choose=async(scope,label,value)=>evaluate(`(()=>{const l=[...document.querySelectorAll(${JSON.stringify(scope+' label')})].find(n=>n.textContent.startsWith(${JSON.stringify(label)}));if(!l)throw Error('Missing field '+${JSON.stringify(label)});const n=l.querySelector('select');n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await click('.settings-nav','Notifications & Reminders');await until('document.body.textContent.includes("No reminder rules yet")')
+  await choose('.settings-content','Remind me before','30');await choose('.settings-content','Local hour for date-only','8')
+  await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content button[type=submit]").disabled && !document.querySelector(".settings-content fieldset").disabled')
+  assert.equal(preferenceRecord.values.reminder_offset_minutes,30);assert.equal(preferenceRecord.values.reminder_date_hour,8)
+  await click('.settings-nav','Calendar & Scheduling');await until('!!document.querySelector(".google-calendar select")')
+  await fill('.settings-content input[type=number]','45');await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content button[type=submit]").disabled && !document.querySelector(".settings-content fieldset").disabled')
+  failCalendarSave=true
+  await choose('.google-calendar','Preferred writable calendar','fixture-second')
+  await until('document.querySelector(".google-calendar .inline-error")?.textContent.includes("Synthetic calendar preference")')
+  assert.equal(await evaluate('document.querySelector(".google-calendar select").value'),'fixture-calendar')
+  assert.equal(savedCalendarId,'fixture-calendar')
+  failCalendarSave=false
+  await choose('.google-calendar','Preferred writable calendar','fixture-second')
+  await until('document.querySelector(".google-calendar [role=status]")?.textContent.includes("Preferred calendar saved")')
+  assert.equal(savedCalendarId,'fixture-second')
+  await reloadApp();await until('document.querySelector(".google-calendar select")?.value==="fixture-second"')
+  await click('.settings-nav','AI Assistant');await choose('.settings-content','Communication tone','direct');await choose('.settings-content','Response detail','concise')
+  await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content button[type=submit]").disabled && !document.querySelector(".settings-content fieldset").disabled')
+  assert.equal(preferenceRecord.values.assistant_tone,'direct')
+  // Explicit reload exposes loading state before a simulated remote-device update.
+  holdSettings=true
+  await click('.settings-content','Reload settings');await until('document.querySelector(".settings-content fieldset").disabled')
+  holdSettings=false;for(const release of settingsWaiters.splice(0))release()
+  await until('!document.querySelector(".settings-content fieldset").disabled')
+  preferenceRecord={values:{...preferenceRecord.values,response_style:'detailed'},revision:preferenceRecord.revision+1}
+  // Advance only Date.now for the documented focus refresh throttle, not event dates.
+  await evaluate(`window.actualNow=Date.now;Date.now=()=>window.actualNow()+16000;window.dispatchEvent(new Event('focus'))`)
+  await until('[...document.querySelectorAll(".settings-content select")].some(n=>n.value==="detailed")')
+  await evaluate('Date.now=window.actualNow')
+  // Dirty fields survive a remote refresh; original revision still rejects overwrite.
+  await choose('.settings-content','Communication tone','supportive')
+  preferenceRecord={values:{...preferenceRecord.values,response_style:'balanced'},revision:preferenceRecord.revision+1}
+  await evaluate(`Date.now=()=>window.actualNow()+32000;window.dispatchEvent(new Event('focus'))`)
+  const pollDeadline=Date.now()+10000;while(!await evaluate(`(await import('/src/settings/state.js')).currentPreferences().response_style==='balanced'`)){if(Date.now()>pollDeadline)throw Error('Expected remote preference refresh');await new Promise(r=>setTimeout(r,30))}
+  await evaluate('Date.now=window.actualNow')
+  assert.equal(await evaluate('document.querySelector(".settings-content select").value'),'supportive')
+  await click('.settings-content','Save preferences');await until('document.querySelector(".settings-content .inline-error")?.textContent.includes("another device")')
+  await click('.settings-content','Load latest settings');await until('!!document.querySelector(".confirmation-dialog[open]")');await click('.confirmation-dialog','Discard and continue');await until('!document.querySelector(".confirmation-dialog")')
+  // The saved duration changes a new form, never an existing provider interval.
+  await route('calendar');await until('!![...document.querySelectorAll("button")].find(n=>n.textContent==="New event"&&!n.disabled)')
+  await click('.google-calendar','New event');await until('!!document.querySelector(".calendar-event-dialog[open]")')
+  const duration=await evaluate(`(()=>{const x=[...document.querySelectorAll('.calendar-event-dialog input[type="datetime-local"]')].map(n=>new Date(n.value));return (x[1]-x[0])/60000})()`)
+  assert.equal(duration,45)
+  await shot('refined-new-event');await click('.calendar-event-dialog','Close event')
+  for(const mode of ['light','dark']) {
+   await route('settings');await click('.settings-nav','Appearance');await choose('.settings-content','Appearance',mode)
+   const isDirty=await evaluate('!document.querySelector(".settings-content button[type=submit]").disabled')
+   if(isDirty)await click('.settings-content','Save preferences')
+   await until(`document.documentElement.dataset.appearance===${JSON.stringify(mode)}`)
+   for(const width of [1440,820,390,360]) {
+    await call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:1000,deviceScaleFactor:1,mobile:width<600})
+    for(const routeName of ['overview','tasks','inbox','routines','calendar','chat','archive','settings']) {
+     await route(routeName);await until(`document.querySelector('h1')?.textContent===${JSON.stringify({overview:'Overview',tasks:'Tasks & notes',inbox:'Thought Inbox',routines:'Routines',calendar:'Calendar',chat:'AI Chat',archive:'Archive',settings:'Settings'}[routeName])}`)
+     assert.ok(await evaluate(`document.documentElement.scrollWidth<=${width}`),mode+' '+routeName+' '+width)
+     if([1440,390].includes(width)&&['overview','calendar','chat','settings'].includes(routeName))await shot('refined-'+mode+'-'+routeName+'-'+width)
+    }
+   }
+  }
+  assert.ok(!writes.some(w=>/^\/calendar\/.*\/events/.test(w.path)&&w.method!=='GET'),'No calendar event mutations')
+  assert.equal(reactErrors.length,0,reactErrors.join('\n'))
+  console.log('PASS: refinement defaults/save/reload, calendar-save rollback/persistence, focus refresh with draft conflicts, new-event duration, eight routes in both themes at four widths; no provider writes.')
+ }
  if(process.env.UI_AUTH_REVIEW === '1') {
   for(const width of [1440,820,390,360]) {
    await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600})
@@ -310,7 +431,10 @@ if(phase === 'after') {
     await call('Page.navigate',{url:'http://127.0.0.1:5190'+path})
     await until(path==='/signin'||path==='/signup'?'!!document.querySelector("#auth-email")':'!!document.querySelector(".public-page")')
     assert.ok(await evaluate(`document.documentElement.scrollWidth<=${width}`), `${path} fits ${width}`)
-    if(width===390 || width===1440) await shot(`${path.slice(1)}-${width}`)
+    for(const appearance of ['light','dark']) {
+     await evaluate(`(await import('/src/settings/state.js')).applyPreferences({appearance:${JSON.stringify(appearance)}})`)
+     if(width===390 || width===1440) await shot(`${path.slice(1)}-${appearance}-${width}`)
+    }
    }
   }
   console.log('PASS: public homepage, legal pages, sign-in and registration at four widths using local placeholder Supabase configuration. No real sign-in attempted.')

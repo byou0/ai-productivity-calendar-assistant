@@ -1,10 +1,11 @@
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from backend.api.screenshot_import import router as screenshot_router, initialize_imports
-from backend.database import initialize_database
+from backend.database import initialize_database, get_connection
 from backend.api.items import router
 from backend.api.captures import router as captures_router
 from backend.api.reminders import router as reminders_router
@@ -51,7 +52,7 @@ app.include_router(screenshot_router)
 @app.middleware('http')
 async def calendar_response_headers(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(('/calendar/', '/notifications')):
+    if request.url.path.startswith(('/calendar/', '/notifications', '/settings')):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Referrer-Policy'] = 'no-referrer'
     return response
@@ -77,6 +78,30 @@ app.add_middleware(
 @app.get("/")
 async def root():
     return {"message": "Function FastAPI"}
+
+
+
+
+@app.middleware('http')
+async def workspace_preferences(request, call_next):
+    from backend import preferences
+    saved=await run_in_threadpool(preferences.for_local)
+    token=preferences.current.set(saved['values'] if saved['revision'] else None)
+    try: return await call_next(request)
+    finally: preferences.current.reset(token)
+
+from backend.preferences import PreferenceWrite
+@app.get('/settings')
+def read_settings():
+    from backend import preferences
+    with closing(get_connection()) as conn:
+        return preferences.read(conn)
+
+@app.put('/settings')
+def write_settings(body: PreferenceWrite):
+    from backend import preferences
+    with closing(get_connection()) as conn, conn:
+        return preferences.save(conn,body)
 
 
 # DATABASE_URL selects the owner-scoped PostgreSQL application. SQLite routers

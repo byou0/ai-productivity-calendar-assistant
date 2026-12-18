@@ -1,3 +1,4 @@
+import { currentPreferences } from '../settings/state.js'
 import { workspaceScope } from '../auth/workspace.js'
 import { displayDate, displayTime, localDateKey, shiftDate, toLocalInput } from './dates.js'
 
@@ -52,7 +53,7 @@ export function eventForm(event, day = localDateKey()) {
     start.setHours(current.getHours(), Math.ceil((current.getMinutes() + 1) / 30) * 30, 0, 0)
   }
   return { title: '', description: '', location: '', allDay: false,
-    start: input(start), end: input(new Date(start.getTime() + 3600000)), startOccurrence: 'earlier', endOccurrence: 'earlier' }
+    start: input(start), end: input(new Date(start.getTime() + currentPreferences().event_duration_minutes * 60000)), startOccurrence: 'earlier', endOccurrence: 'earlier' }
 }
 
 export function eventPayload(form, original) {

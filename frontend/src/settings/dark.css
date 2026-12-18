@@ -1,0 +1,87 @@
+/* Original Dehaze at night: warm graphite canvas, forest-slate layers, sage actions.
+   Every rule is dark-scoped; light mode keeps its existing palette and geometry. */
+:root[data-appearance=dark] {
+  color-scheme: dark;
+  color: var(--ink); background: var(--canvas);
+  --canvas: #181d1b;
+  --surface: #222925;
+  --surface-raised: #2b332e;
+  --surface-inset: #1c231f;
+  --ink: #d9ded7;
+  --secondary-ink: #a6b0a7;
+  --muted: #a6b0a7;
+  --line: #3a443d;
+  --control-border: #6d7e71;
+  --green: #a1bfa8;
+  --accent: #a1bfa8;
+  --accent-fill: #789b82;
+  --on-accent: #121e17;
+  --accent-pressed: #87a78f;
+  --interaction-hover: #303c34;
+  --interaction-selected: #334b3c;
+  --focus-ring: #b2c9a9;
+  --warning: #d9af91;
+  --warning-surface: #3c3029;
+  --danger: #e4a6a2;
+  --danger-surface: #3b2929;
+  --shadow-overlay: 0 16px 50px #070c0973;
+}
+:root[data-appearance=dark] :is(.sidebar,.chat-history) { background:var(--surface-inset); border-color:var(--line); }
+:root[data-appearance=dark] .topbar { background:var(--surface-inset); border-color:var(--line); }
+:root[data-appearance=dark] .breadcrumb strong { color:var(--ink); }
+:root[data-appearance=dark] :is(.section-box,.capture-box,.chat-layout,.quick-capture-panel,.agenda-box,.google-calendar,.routine-card,.settings-content,.screenshot-suggestion) { background:var(--surface); color:var(--ink); border-color:var(--line); box-shadow:0 2px 12px #080e0a22; }
+:root[data-appearance=dark] :is(h1,h2,h3,h4,.item-title,.chat-text,.notification-open strong,.conversation-link,.calendar-agenda-day h2,.routine-preview-link strong) { color:var(--ink); }
+:root[data-appearance=dark] :is(.page-subtitle,.section-heading p,.item-description,.item-meta,.field-hint,.chat-thread-header p,.chat-message-label,.chat-message-label time,.chat-welcome p,.conversation-link small,.capture-keyboard-hint,.chat-keyboard-hint,.calendar-toolbar small,.recurrence-status,.account-email,.breadcrumb,.focus-summary small) { color:var(--secondary-ink); }
+:root[data-appearance=dark] :is(.brand,.public-brand,.text-button,.nav-link.active) { color:var(--accent); }
+:root[data-appearance=dark] :is(.nav-link,.icon-button,.notice-dismiss) { color:var(--secondary-ink); }
+:root[data-appearance=dark] :is(.nav-link:hover,.icon-button:hover,.notice-dismiss:hover,.conversation-link:hover,.item-row:hover) { background:var(--interaction-hover); }
+:root[data-appearance=dark] :is(.nav-link.active,.conversation-link.selected,.filter-tabs .selected,.calendar-view-tabs button[aria-selected=true],.settings-nav [aria-current=page]) { background:var(--interaction-selected); color:var(--ink); border-color:var(--control-border); }
+:root[data-appearance=dark] :is(.section-count,.nav-count,.section-tag,.section-icon,.capture-icon) { background:var(--surface-inset); color:var(--secondary-ink); }
+:root[data-appearance=dark] .tone-green .section-icon { background:var(--interaction-selected); color:var(--accent); }
+:root[data-appearance=dark] .tone-sand .section-icon { background:#37372c; color:#c2b695; }
+:root[data-appearance=dark] .tone-blue .section-icon { background:#2b393d; color:#a8c0c6; }
+:root[data-appearance=dark] :is(.section-heading,.section-footer,.quick-capture-panel-header,.capture-footer,.item-row + .item-row,.source-capture,.editor-schedule,.review-row,.screenshot-details,.workspace-status) { border-color:var(--line); }
+:root[data-appearance=dark] :is(.section-footer,.capture-heading,.source-capture,.calendar-view-tabs,.filter-tabs,.agenda-navigation,.calendar-status) { background:var(--surface-inset); color:var(--secondary-ink); }
+:root[data-appearance=dark] :is(input,textarea,select) { background:var(--surface-inset); color:var(--ink); border-color:var(--control-border); accent-color:var(--accent-fill); }
+:root[data-appearance=dark] :is(input,textarea)::placeholder { color:var(--secondary-ink); opacity:1; }
+:root[data-appearance=dark] :is(.editor-fields input,.editor-fields select,.editor-fields textarea,.settings-content input,.settings-content select,.google-calendar input,.google-calendar select,.chat-composer textarea,.capture-options input,.capture-options select) { background:var(--surface-inset); color:var(--ink); border-color:var(--control-border); }
+:root[data-appearance=dark] .button.primary { background:var(--accent-fill); color:var(--on-accent); }
+:root[data-appearance=dark] .button.primary:hover:not(:disabled) { background:var(--accent-pressed); color:var(--on-accent); }
+:root[data-appearance=dark] .button.secondary { background:var(--surface-raised); color:var(--ink); border-color:var(--control-border); }
+:root[data-appearance=dark] .button.secondary:hover:not(:disabled) { background:var(--interaction-hover); border-color:var(--accent); }
+:root[data-appearance=dark] .text-button:hover { color:var(--ink); }
+:root[data-appearance=dark] :is(.danger,.inline-error) { color:var(--danger); }
+:root[data-appearance=dark] .button.destructive { background:var(--danger-surface); color:var(--danger); border-color:var(--danger); }
+:root[data-appearance=dark] .task-check { background:var(--surface-inset); border-color:var(--control-border); color:var(--accent); }
+:root[data-appearance=dark] .task-check.checked { background:var(--accent-fill); color:var(--on-accent); border-color:var(--accent-fill); }
+:root[data-appearance=dark] :is(.item-dialog,.confirmation-dialog,.notification-panel,.auth-panel,.assistant-panel) { background:var(--surface-raised); color:var(--ink); border-color:var(--line); box-shadow:var(--shadow-overlay); }
+:root[data-appearance=dark] :is(.dialog-header,.item-editor-actions,.assistant-heading,.chat-thread-header,.assistant-return,.chat-composer,.notification-panel > header) { background:var(--surface-raised); color:var(--ink); border-color:var(--line); }
+:root[data-appearance=dark] :is(.item-dialog,.confirmation-dialog,.assistant-surface)::backdrop { background:#070c0a99; }
+:root[data-appearance=dark] .assistant-panel .chat-thread { background:var(--surface-inset); }
+:root[data-appearance=dark] .chat-message { background:var(--surface); color:var(--ink); border-color:var(--line); }
+:root[data-appearance=dark] .chat-user { background:#2d3f33; color:var(--ink); }
+:root[data-appearance=dark] :is(.chat-interaction,.chat-action,.chat-clarification) { background:var(--surface-inset); color:var(--ink); border-color:var(--control-border); }
+:root[data-appearance=dark] .chat-action { border-left-color:var(--accent-fill); }
+:root[data-appearance=dark] .context-chip { background:var(--interaction-selected); color:var(--ink); border-color:#4b6553; }
+:root[data-appearance=dark] .review-row[data-excluded] { background:var(--surface); }
+:root[data-appearance=dark] :is(.chat-connection-error,.chat-outbox,.calendar-recovery,.screenshot-warning) { background:var(--warning-surface); color:var(--warning); border-color:var(--line); }
+:root[data-appearance=dark] :is(.error-banner,.chat-action[data-state=failed]) { background:var(--danger-surface); color:var(--danger); border-color:var(--danger); }
+:root[data-appearance=dark] .notification-panel .is-unread { border-left-color:var(--accent-fill); }
+:root[data-appearance=dark] .calendar-event { background:var(--surface-inset); border-color:var(--line); color:var(--ink); }
+:root[data-appearance=dark] .calendar-event:hover { background:var(--interaction-hover); }
+:root[data-appearance=dark] :is(.calendar-event span,.calendar-event small,.date-deadlines p,.date-deadlines button,.timeline-legend,.hour-label,.deadline-marker,.deadline-marker small) { color:var(--secondary-ink); }
+:root[data-appearance=dark] :is(.hour-track,.calendar-week-day,.calendar-week-hour,.calendar-week-grid) { background:var(--surface); border-color:var(--line); }
+:root[data-appearance=dark] :is(.calendar-week-heading,.calendar-week-all-day,.calendar-week-time-gutter,.calendar-week-day-end) { background:var(--surface-inset); color:var(--secondary-ink); border-color:var(--line); }
+:root[data-appearance=dark] .calendar-week-heading.is-today { background:var(--interaction-selected); color:var(--ink); }
+:root[data-appearance=dark] :is(.calendar-week-event,.google-event-marker,.google-all-day) { background:#29373b; color:#c3d1d3; border-color:#506d74; }
+:root[data-appearance=dark] :is(.calendar-week-event strong,.calendar-week-event span,.google-event-marker strong,.google-event-marker small) { color:#c3d1d3; }
+:root[data-appearance=dark] .calendar-week-event:hover { background:#33464b; }
+:root[data-appearance=dark] .calendar-week-all-day button { background:var(--interaction-selected); color:var(--ink); }
+:root[data-appearance=dark] :is(.calendar-week-now-label,.calendar-week-dst) { background:var(--warning-surface); color:var(--warning); }
+:root[data-appearance=dark] .screenshot-picker { background:var(--surface-inset); border-color:var(--control-border); }
+:root[data-appearance=dark] .auth-screen { background:var(--canvas); }
+:root[data-appearance=dark] .public-page { background:var(--canvas); color:var(--ink); }
+:root[data-appearance=dark] :is(.public-intro,.public-description,.public-note,.public-features p,.public-calendar p,.public-legal p) { color:var(--secondary-ink); }
+:root[data-appearance=dark] :is(.paper-front,.public-orbit) { background:var(--surface-raised); }
+:root[data-appearance=dark] :is(.paper-back,.public-calendar) { background:var(--interaction-selected); }
+:root[data-appearance=dark] .settings-notifications .notification-panel { background:var(--surface-inset); box-shadow:none; }

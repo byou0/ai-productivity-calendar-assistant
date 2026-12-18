@@ -14,6 +14,18 @@ class ReminderTiming(BaseModel):
     timezone: str = 'UTC'
     remind_at: AwareDatetime | None = None
 
+    @model_validator(mode='before')
+    @classmethod
+    def preferred_defaults(cls, value):
+        if not isinstance(value,dict): return value
+        from backend.preferences import current
+        pref=current.get() or {}
+        value=dict(value)
+        if not value.get('remind_at'):
+            value.setdefault('offset_minutes',pref.get('reminder_offset_minutes',0))
+        value.setdefault('date_hour',pref.get('reminder_date_hour',9))
+        return value
+
     @model_validator(mode='after')
     def timing_mode(self):
         if self.remind_at is not None and self.offset_minutes:
@@ -55,6 +67,12 @@ class RuleCreate(ReminderTiming):
 
 class RuleUpdate(ReminderTiming):
     expected_revision: str
+
+    @model_validator(mode='before')
+    @classmethod
+    def preferred_defaults(cls, value):
+        # Updates merge into a saved rule; omitted timing must stay omitted.
+        return value
 
 
 class ReadUpdate(BaseModel):

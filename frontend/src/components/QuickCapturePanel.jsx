@@ -6,7 +6,7 @@ import ScreenshotImport from './ScreenshotImport'
 import Icon from './Icon'
 import { bindChatState } from '../utils/chat'
 
-export default function QuickCapturePanel({ active, onCreate, disabled, onDataChanged, onEditResource, onOpenItem, onAsk }) {
+export default function QuickCapturePanel({ active, onCreate, disabled, onDataChanged, onEditResource, onOpenItem, onAsk, defaultPlacement = 'automatic' }) {
   const [chatStorage] = useState(bindChatState)
   const { read: readChatState, write: writeChatState } = chatStorage
   const [manual, setManual] = useState(() => readChatState('manual.mode', false))
@@ -28,7 +28,7 @@ export default function QuickCapturePanel({ active, onCreate, disabled, onDataCh
     </header>
     <div id="quick-capture-content" className="capture-disclosure" data-open={open || undefined} inert={!open || !active} aria-hidden={!open || !active}><div className="capture-disclosure-inner">
       <div hidden={manual}><ChatPage active={active && open && !manual} compact retainWhenInactive onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>
-      <div hidden={!manual}><QuickCapture embedded onOpen={onOpenItem} onCreate={onCreate} disabled={disabled} /></div>
+      <div hidden={!manual}><QuickCapture embedded defaultPlacement={defaultPlacement} onOpen={onOpenItem} onCreate={onCreate} disabled={disabled} /></div>
       {features.ocr && <div id="screenshot-import-panel" hidden={!screenshot}><ScreenshotImport onAsk={onAsk} onDataChanged={onDataChanged} onEditResource={onEditResource} /></div>}
     </div></div>
   </section>

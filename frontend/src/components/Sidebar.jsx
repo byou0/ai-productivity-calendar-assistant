@@ -16,9 +16,9 @@ export default function Sidebar({ page, onNavigate, items, account }) {
     <div className="workspace-label">YOUR WORKSPACE</div>
     <nav id="workspace-navigation" aria-label="Main navigation">{links.map((link) => <button key={link.id} className={`nav-link ${page === link.id ? 'active' : ''}`} onClick={() => onNavigate(link.id)} disabled={link.soon} aria-label={link.label} title={link.label} aria-current={page === link.id ? 'page' : undefined}>
       <Icon name={link.icon} /><span>{link.label}</span>{link.soon ? <small>Soon</small> : link.count > 0 ? <span className="nav-count">{link.count}</span> : null}
-    </button>)}</nav>
+    </button>)}<button className={`nav-link mobile-settings ${page === 'settings' ? 'active' : ''}`} onClick={() => onNavigate('settings')} aria-label="Settings" aria-current={page === 'settings' ? 'page' : undefined}><Icon name="settings" /><span>Settings</span></button></nav>
     <div className="sidebar-bottom">
-      <button className="nav-link" disabled><Icon name="settings" /><span>Settings</span><small>Soon</small></button>
+      <button className={`nav-link ${page === 'settings' ? 'active' : ''}`} onClick={() => onNavigate('settings')} aria-current={page === 'settings' ? 'page' : undefined}><Icon name="settings" /><span>Settings</span></button>
       <div className="workspace-status"><span className="status-dot" /><div>{account ? 'Your account' : 'Personal workspace'}<small className="account-email">{account?.email || 'Tasks, notes, and plans.'}</small></div></div>
     </div>
   </aside>

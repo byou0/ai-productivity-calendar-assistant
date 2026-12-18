@@ -105,3 +105,46 @@ email and operator identity are omitted by product-owner choice.
 Backend and isolated browser regression commands are in
 [backend/TESTING.md](../backend/TESTING.md). Tests never substitute for real-account
 acceptance of a deployed revision. No standalone experimental preview is required.
+
+## Settings and personalization
+
+Settings is available from the existing sidebar and mobile menu. Categories are
+Appearance, Tasks & Organization, Notifications & Reminders, Calendar & Scheduling,
+AI Assistant, and Account & Data. Preferences save through GET/PUT `/settings` with
+an expected revision; conflicts preserve the local draft until the user explicitly
+reloads. Drafts and cached preferences are account-scoped. Appearance/motion alone
+are also cached for signed-out pages on the same device; authenticated account
+preferences replace that visual cache when loaded.
+
+Original Dehaze Light remains the default. Dark and device appearance use the same
+components/navigation. Reduced motion supplements the device accessibility setting.
+The isolated design studies are not selectable production themes.
+
+Task defaults affect Create Task, direct manual task capture, and validated AI task
+proposals. The upcoming window is 1-21 days (default 7); explicit manual destinations
+remain pinned. Existing undated tasks retain their base placement; Inbox remains a
+triage destination, and flexible windows do not become exact deadlines. Open task
+views refresh on focus/visibility and every minute while visible, without editing
+records. Saved ordering applies to Overview Focus/Horizon and task lists; explicit
+view sorting takes precedence. Organization timezone changes task date boundaries,
+not existing Calendar/routine schedules or device-local Calendar input conversion.
+
+Notification Settings reuses the existing rule/browser-alert manager. Browser
+permission and browser-alert enablement remain device/account-scoped. In-app alerts
+do not require browser permission; Web Push is not implemented. Calendar Settings
+reuses per-user OAuth, disconnect and preferred writable calendar controls. Response
+style affects subsequent Chat/Quick Capture model context, never action approval.
+No new account deletion/export capability is introduced.
+
+Reminder defaults (lead time and date-only local hour) seed new editors and AI
+suggestions; reminders remain off until enabled. Existing rules keep their timing.
+The default event duration applies only to new manual Calendar forms, preserving
+existing event intervals and extracted/AI proposals. Communication tone and response
+detail affect subsequent assistant requests without changing approval requirements.
+Preferences refresh on window focus/visibility (throttled to 15 seconds). Remote
+updates preserve unsaved drafts and their original revision; conflicts require an
+explicit reload. Calendar connection checks are not a push-sync status indicator.
+
+PostgreSQL deployments require explicit migration 0007 before starting this backend;
+see backend/POSTGRES.md. SQLite uses its existing additive initialization. No new
+frontend secrets or environment variables are required.

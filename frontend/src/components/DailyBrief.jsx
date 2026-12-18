@@ -1,3 +1,4 @@
+import { organizationZone } from '../settings/state.js'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { bindChatState } from '../utils/chat'
@@ -14,7 +15,7 @@ export default function DailyBrief({ items, loading, incomplete, onOpen, onRefer
   useEffect(() => { const timer = setInterval(() => setDay(new Date().toLocaleDateString()), 60000); return () => clearInterval(timer) }, [])
   const force = useRef(false)
   const signature = JSON.stringify(items.map(item => [item.id, item.revision, item.section, item.recurrence?.outstanding]))
-  const requestKey = JSON.stringify([signature, calendar, revision, day])
+  const requestKey = JSON.stringify([signature, calendar, revision, day, organizationZone()])
   const result = reply?.key === requestKey ? reply.value : null
   useEffect(() => {
     if (loading || incomplete) return

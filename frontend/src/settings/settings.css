@@ -1,0 +1,16 @@
+.settings-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:24px; align-items:start; }
+.settings-nav { display:grid; gap:8px; }
+.settings-nav .button { justify-content:flex-start; text-align:left; white-space:normal; }
+.settings-nav [aria-current=page] { background:var(--interaction-selected); border-color:var(--green); }
+.settings-content { min-width:0; max-width:850px; padding:24px; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-surface); }
+.settings-content > h2 { margin-bottom:20px; font-size:20px; }
+.settings-content > p { margin-block:12px; line-height:1.7; }
+.settings-content .editor-fields { display:grid; gap:16px; }
+.settings-content label { display:grid; gap:6px; }
+.settings-content input, .settings-content select { min-width:0; width:100%; padding:10px; border:1px solid var(--control-border); background:var(--surface); color:var(--ink); }
+.settings-content .form-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.settings-notifications .notification-panel { position:static; width:100%; max-height:none; box-shadow:none; margin-top:20px; animation:none; opacity:1; transform:none; }
+@media(max-width:900px) { .settings-layout { grid-template-columns:minmax(0,1fr); gap:16px; } .settings-nav { display:flex; flex-wrap:wrap; } .settings-content { padding:16px; } }
+:root[data-motion=reduce] *, :root[data-motion=reduce] *::before, :root[data-motion=reduce] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+.nav-link.mobile-settings { display:none; }
+@media(max-width:900px) { .nav-link.mobile-settings { display:flex; } }

@@ -1,4 +1,5 @@
 import { shiftDate } from './dates.js'
+import { organizationZone } from '../settings/state.js'
 
 // Recurrence owns the deadline. Never fall back to an obsolete parent date.
 export function occurrenceDeadline(item) {
@@ -14,7 +15,7 @@ export function dateInZone(value, timezone) {
   return `${fields.year}-${fields.month}-${fields.day}`
 }
 
-export function dailyBrief(items, now = new Date(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') {
+export function dailyBrief(items, now = new Date(), timezone = organizationZone()) {
   const today = dateInZone(now, timezone), end = shiftDate(today, 7)
   let overdue = 0, dueToday = 0, upcoming = 0
   for (const item of new Map(items.map(item => [item.id, item])).values()) {

@@ -1,3 +1,5 @@
+import SettingsPage from './settings/SettingsPage'
+import { usePreferences } from './settings/usePreferences'
 import { useEffect, useRef, useState } from 'react'
 import { features } from './auth/config.js'
 import { api } from './api/client'
@@ -26,6 +28,7 @@ import './App.css'
 import './workspace.css'
 
 const pages = {
+  settings: { title:'Settings',subtitle:'Personalize your workspace and manage connections.' },
   routines: { title: 'Routines', subtitle: 'Scheduled and as-needed activities.' },
   section: { title: 'Your workspace', subtitle: 'Tasks and notes, together in their saved section.' },
   chat: { title: 'AI Chat', subtitle: 'Work through an idea. Pick up where you left off.' },
@@ -53,10 +56,11 @@ function currentTypeFilter() {
 
 function workspaceHash(page, section = 'all', type = 'all') {
   const hash = `${page}${section !== 'all' || type !== 'all' ? `/${section}` : ''}${type !== 'all' ? `/${type}` : ''}`
-  return withTaskOptions(hash, taskViewOptions(window.location.hash))
+  return withTaskOptions(hash, taskViewOptions(window.location.hash), new URLSearchParams(window.location.hash.split('?')[1] || '').has('sort'))
 }
 
 export default function App({ account = null, onLogout } = {}) {
+  const preferences = usePreferences()
   const [chatStorage] = useState(bindChatState)
   const [page, setPage] = useState(currentPage)
   const [items, setItems] = useState([])
@@ -111,8 +115,15 @@ export default function App({ account = null, onLogout } = {}) {
         setLoading(false)
       })
     return () => controller.abort()
-  }, [retry])
+  }, [retry, preferences.saved.revision])
 
+  useEffect(() => {
+    const refresh=()=>{if(!document.hidden)setRetry(value=>value+1)}
+    const timer=setInterval(refresh,60000)
+    window.addEventListener('focus',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}
+  }, [])
   useEffect(() => {
     const changePage = () => {
       viewVersion.current += 1
@@ -281,7 +292,7 @@ export default function App({ account = null, onLogout } = {}) {
   async function create(text, taskOptions) {
     setNotice(null)
     if (taskOptions) {
-      const saved = await api.createItem({ title: text.trim(), type: 'task', ...taskOptions, section_mode: 'manual' })
+      const saved = await api.createItem({ title: text.trim(), type: 'task', ...taskOptions, section_mode: taskOptions.section_mode || 'manual' })
       upsert(saved); return saved
     }
     else {
@@ -311,8 +322,8 @@ export default function App({ account = null, onLogout } = {}) {
   const active = items.filter((item) => !item.archived_at)
   const matches = (item) => `${item.title} ${item.description || ''} ${item.due_text || ''}`.toLowerCase().includes(query.toLowerCase())
   const visible = active.filter(matches)
-  const focused = sortFocus(itemsInSection(visible, 'in_focus', retainedCompletions), new Date(), retainedCompletions)
-  const horizon = itemsInSection(visible, 'on_horizon', retainedCompletions)
+  const focused = selectTaskPriorities(sortFocus(itemsInSection(visible, 'in_focus', retainedCompletions), new Date(), retainedCompletions), {sort:preferences.saved.values.task_sort})
+  const horizon = selectTaskPriorities(itemsInSection(visible, 'on_horizon', retainedCompletions), {sort:preferences.saved.values.task_sort})
   const inbox = itemsInSection(visible, 'inbox', retainedCompletions)
   const selected = items.find((item) => item.id === selectedId)
   const returnToOverview = ['archive', 'section'].includes(page) || page === 'tasks' && taskFilter === 'cleared'
@@ -323,21 +334,25 @@ export default function App({ account = null, onLogout } = {}) {
     onProcess: processThought, onDiscuss: discuss,
   }
   const filteredTasks = filterWorkspaceItems(visible, taskFilter, retainedCompletions, typeFilter)
-  const taskItems = selectTaskPriorities(taskFilter === 'in_focus' ? sortFocus(filteredTasks, new Date(), retainedCompletions) : filteredTasks, taskOptions)
+  const effectiveTaskOptions = { ...taskOptions, sort: new URLSearchParams(window.location.hash.split('?')[1] || '').has('sort') ? taskOptions.sort : preferences.saved.values.task_sort }
+  const taskItems = selectTaskPriorities(taskFilter === 'in_focus' ? sortFocus(filteredTasks, new Date(), retainedCompletions) : filteredTasks, effectiveTaskOptions)
   const sectionItems = taskItems
   const clearedView = <ClearedList key={`cleared:${query}:${typeFilter}`} query={query} type={typeFilter}
     refreshKey={`${retry}:${itemChanges.current}`} listProps={{ ...listProps, onSelect: openClearedItem }} />
   function renderTypeFilter() {
     const changeOptions = (next) => {
       setTaskOptions(next)
-      window.location.hash = withTaskOptions(workspaceHash(page, taskFilter, typeFilter), next)
+      const [path,query] = withTaskOptions(workspaceHash(page, taskFilter, typeFilter), next).split('?')
+      const params = new URLSearchParams(query || '')
+      params.set('sort', next.sort)
+      window.location.hash = `${path}?${params}`
     }
     return <div className="task-view-controls"><label className="item-type-filter">Show<select value={typeFilter} onChange={(event) => {
       const type = event.target.value
       setTypeFilter(type)
       window.location.hash = workspaceHash(page, taskFilter, type)
     }}><option value="all">Tasks &amp; notes</option><option value="task">Tasks only</option><option value="note">Notes only</option></select></label>
-      {taskFilter !== 'cleared' && <><label className="item-type-filter">Priority<select value={taskOptions.priority} onChange={(event) => changeOptions({ ...taskOptions, priority: event.target.value })}><option value="all">All priorities</option><option value="important">High &amp; Urgent tasks</option>{['urgent', 'high', 'normal', 'low'].map((priority) => <option key={priority} value={priority}>{priority[0].toUpperCase() + priority.slice(1)} tasks</option>)}</select></label><label className="item-type-filter">Sort by<select value={taskOptions.sort} onChange={(event) => changeOptions({ ...taskOptions, sort: event.target.value })}><option value="default">Default order</option><option value="deadline">Deadline</option><option value="priority">Priority, then deadline</option></select></label>{taskOptions.priority !== 'all' && <button className="button secondary" onClick={() => changeOptions({ ...taskOptions, priority: 'all' })}>Clear priority filter</button>}</>}
+      {taskFilter !== 'cleared' && <><label className="item-type-filter">Priority<select value={taskOptions.priority} onChange={(event) => changeOptions({ ...effectiveTaskOptions, priority: event.target.value })}><option value="all">All priorities</option><option value="important">High &amp; Urgent tasks</option>{['urgent', 'high', 'normal', 'low'].map((priority) => <option key={priority} value={priority}>{priority[0].toUpperCase() + priority.slice(1)} tasks</option>)}</select></label><label className="item-type-filter">Sort by<select value={effectiveTaskOptions.sort} onChange={(event) => changeOptions({ ...effectiveTaskOptions, sort: event.target.value })}><option value="default">Default order</option><option value="deadline">Deadline</option><option value="priority">Priority, then deadline</option></select></label>{taskOptions.priority !== 'all' && <button className="button secondary" onClick={() => changeOptions({ ...effectiveTaskOptions, priority: 'all' })}>Clear priority filter</button>}</>}
     </div>
   }
   function clearSearch() {
@@ -373,13 +388,13 @@ export default function App({ account = null, onLogout } = {}) {
   return <div className={`app-shell ${navOpen ? 'nav-open' : ''} ${account ? 'has-account' : ''} workspace-ui ${assistantOpen && page !== 'chat' ? 'contextual-open' : ''}`}>
     <Sidebar page={page === 'section' ? 'tasks' : page} onNavigate={navigate} items={items} account={account} />
     <div className="app-main">
-      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right"><button className="button secondary" onClick={focusCapture} aria-controls="quick-capture-panel">Quick Capture</button><button className="button secondary" onClick={() => askAI()} aria-expanded={assistantOpen}>Ask AI</button>{features.notifications ? <NotificationCenter onOpen={openNotification} /> : <span className="feature-unavailable" title="Notifications are disabled in this interface. Saved reminder settings remain available.">Notifications unavailable</span>}{account && <button className="button secondary" onClick={onLogout}>Sign out</button>}{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder={page === 'archive' ? 'Search archived items…' : 'Search this view…'} value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
+      <header className="topbar"><button className="button secondary nav-toggle" aria-label="Toggle navigation" aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>Menu</button><div className="breadcrumb">Workspace<span>/</span><strong>{page === 'overview' ? 'Overview' : page === 'section' ? sections[taskFilter] || 'Items' : page === 'tasks' ? 'Tasks & notes' : page === 'inbox' ? 'Thought Inbox' : page === 'archive' ? 'Archive' : page === 'chat' ? 'AI Chat' : pages[page].title}</strong></div><div className="topbar-right"><button className="button secondary" onClick={focusCapture} aria-controls="quick-capture-panel">Quick Capture</button><button className="button secondary" onClick={() => askAI()} aria-expanded={assistantOpen}>Ask AI</button>{features.notifications ? (page === 'settings' ? null : <NotificationCenter onOpen={openNotification} />) : <span className="feature-unavailable" title="Notifications are disabled in this interface. Saved reminder settings remain available.">Notifications unavailable</span>}{account && <button className="button secondary" onClick={onLogout}>Sign out</button>}{!['calendar', 'chat', 'routines'].includes(page) && <label className="search-box"><span className="sr-only">Search this view</span><svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="5" /><path d="m12 12 5 5" /></svg><input type="search" placeholder={page === 'archive' ? 'Search archived items…' : 'Search this view…'} value={query} disabled={page === 'calendar' || page === 'chat' || !ready} onChange={(e) => setQuery(e.target.value)} /></label>}</div></header>
       <main className={`workspace-content ${page === 'chat' ? 'workspace-chat' : ''}`}>
-        <div className={`page-heading ${page === 'tasks' || page === 'section' ? 'task-page-heading' : ''}`}><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{(page === 'tasks' || page === 'section') && <button className="button primary" onClick={() => setCreatingTask(true)}>Create Task</button>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
+        <div className={`page-heading ${page === 'tasks' || page === 'section' ? 'task-page-heading' : ''}`}><div><p className="eyebrow">{page === 'overview' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'YOUR WORKSPACE'}</p><h1 id="workspace-title" tabIndex={-1}>{page === 'section' ? sections[taskFilter] || 'Your workspace' : pages[page].title}</h1><p className="page-subtitle">{pages[page].subtitle}</p></div>{page === 'overview' && ready && <div className="focus-summary"><span>{openTasks}</span><small>open {openTasks === 1 ? 'task' : 'tasks'}<br />one step at a time</small></div>}{(page === 'tasks' || page === 'section') && <button className="button primary" disabled={preferences.loading} onClick={() => setCreatingTask(true)}>Create Task</button>}{page === 'routines' && <button className="button primary routine-create" onClick={() => window.dispatchEvent(new Event('dehaze:new-routine'))}>New routine</button>}</div>
         <div hidden={page === 'chat' || page === 'calendar' || page === 'routines'}>
         {error && <div className="error-banner" role="alert"><div><strong>Couldn’t finish that request.</strong><p>{error}</p></div>{!ready && <button className="button secondary" disabled={loading} onClick={() => { setLoading(true); setRetry((value) => value + 1) }}>{loading ? 'Retrying…' : 'Try again'}</button>}</div>}
         </div>
-        <QuickCapturePanel active={['overview', 'tasks', 'inbox'].includes(page) || captureOpen} onAsk={askAI} onOpenItem={openItem} onCreate={create} disabled={!ready || loading} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
+        <QuickCapturePanel defaultPlacement={preferences.saved.values.default_placement} active={['overview', 'tasks', 'inbox'].includes(page) || captureOpen} onAsk={askAI} onOpenItem={openItem} onCreate={create} disabled={!ready || loading || preferences.loading} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         <AssistantSurface active={page === 'chat' || assistantOpen} full={page === 'chat'} onReturn={returnToSource} onClose={() => setAssistantOpen(false)} onExpand={() => { setAssistantOpen(false); const id = chatStorage.read('selected'); window.location.hash = id ? `#chat/${id}` : 'chat' }}>
           <ChatPage retainWhenInactive active={page === 'chat' || assistantOpen} assistant={page !== 'chat'} onDataChanged={agentDataChanged} onEditResource={editActionResource} />
         </AssistantSurface>
@@ -402,10 +417,11 @@ export default function App({ account = null, onLogout } = {}) {
         </>}
         </div>
         {page === 'calendar' && <CalendarPage onAsk={(event) => askAI({ context: [event.kind === 'date' ? event : calendarContext(event)] })} initialDay={day} initialTarget={calendarTarget} onTargetHandled={setCalendarTarget} />}
+        {page === 'settings' && <SettingsPage preferences={preferences} account={account} onLogout={onLogout} onOpenNotification={openNotification} />}
         {page === 'routines' && <RoutinesPage onAsk={(routine, occurrence) => askAI({ context: [{ kind: 'routine', id: routine.id, ...(occurrence ? { occurrenceDate: occurrence.occurrence_date, ruleId: occurrence.rule_id } : {}), label: `${routine.title} (${occurrence ? occurrence.occurrence_date : `series #${routine.id}`})` }] })} initialTarget={routineTarget} onTargetHandled={setRoutineTarget} showCreateButton={false} />}
       </main>
     </div>
-    {creatingTask && <ItemEditor onCapture={focusCapture} item={{ title: '', description: null, type: 'task', section: 'in_focus', section_mode: 'automatic', priority: 'normal' }} onClose={() => setCreatingTask(false)} onCreate={createTask} />}
+    {creatingTask && <ItemEditor onCapture={focusCapture} item={{ title: '', description: null, type: 'task', section: preferences.saved.values.default_placement === 'automatic' ? 'in_focus' : preferences.saved.values.default_placement, section_mode: preferences.saved.values.default_placement === 'automatic' ? 'automatic' : 'manual', priority: 'normal' }} onClose={() => setCreatingTask(false)} onCreate={createTask} />}
     {selected && <ItemEditor onAsk={discuss} onCapture={focusCapture} key={`${selected.id}:${editorType || 'details'}`} item={selected} initialType={editorType} onClose={() => { setSelectedId(null); setEditorType(null) }} onSave={saveEditor} onRecurrenceSaved={upsert} onDelete={deleteItem} />}
   </div>
 }
