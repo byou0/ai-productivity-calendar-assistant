@@ -1,21 +1,13 @@
-# Dehaze — AI Productivity Assistant
+# Dehaze: AI Productivity Assistant
 
-**EGR404, Fall 2026 — University of Rhode Island**
+**EGR404, Fall 2026 - University of Rhode Island**
 
 **Project partners:** Benson You and Joel Zumbahlen
 
-Dehaze is an AI-powered productivity application developed to simplify task
-organization, routine management, reminders, and calendar scheduling through
-natural-language interaction. It addresses the repetitive manual entry involved
-in recording and organizing responsibilities, including importing schedule details
-from screenshots.
+The project aims to create an AI-powered personal productivity application to simplify routine events, and task management through reminders and calendar events. Compared to calendar apps where the user manually enters and organizes event information, the application aims to make inputting events easier by using a natural language interface. Similarly, a model can assist with the workflow of importing a schedule via screenshot.
 
-Designed with student workflows in mind, Dehaze helps users capture course
-deadlines, manage recurring study routines, and review upcoming tasks and events.
-Users can work through conventional interface controls or AI-assisted workflows:
-create and edit records directly, describe a plan in conversation, or review
-editable suggestions extracted from an image. AI assistance complements direct
-control rather than replacing it.
+The application features a web interface, displaying an agenda of upcoming tasks and events, a calendar view, as well as task organization tools. It features notification delivery to ensure the user is aware of upcoming tasks as well as a daily summary of items the user should be aware of, with both lists for today and upcoming events, influenced by a priority system. Users can utilize both the web interface or the AI conversation to create and manage tasks and events in their calendar.
+
 
 [Features](#features) | [Technology Stack](#technology-stack) |
 [Getting Started](#getting-started) | [Testing](#testing) | [Deployment](#deployment) |
@@ -23,77 +15,30 @@ control rather than replacing it.
 
 ## Features
 
-- **Tasks and notes:** In Focus, On the Horizon, and Thought Inbox; priorities,
-  date-only/timed deadlines, automatic placement with manual overrides, filtering,
-  completion/reopening, Cleared history, and Archive restore/manual deletion.
-- **Routines and recurring responsibilities:** scheduled and passive routines,
-  recurrence rules, individual occurrence completion, and history.
-- **Calendar:** agenda and rolling seven-day views, per-user Google OAuth, event
-  creation/editing/deletion, timezone-aware review, and supported Edit/Undo.
-- **Persistent AI Chat:** multi-turn conversations, record lookup, clarifications,
-  structured action proposals, selected-action confirmation, and named receipts.
-  AI Calendar writes require explicit approval. Some reversible local actions may
-  save directly under the configured policy, with Edit/Undo; AI cannot permanently
-  delete tasks.
-- **Quick Capture:** inline temporary AI scratchpad, distinct from persistent Chat.
-  Close/collapse preserves the session; New capture retires temporary history
-  without deleting saved resources. Sessions expire after 24 hours of meaningful
-  inactivity. Continue in AI Chat deliberately promotes a session.
-- **Ask AI:** contextual access to the same persistent Chat system, with removable
-  record references and expansion into full Chat without duplicating conversations.
-- **Screenshot Import:** PNG/JPEG/WebP extraction into editable drafts, compact
-  selection and batch confirmation, per-item results, and failed-item recovery.
-  Extraction itself does not create records or Calendar events.
-- **Daily Brief:** a deterministic, read-only briefing is available without model
-  calls. Optional AI assistance selects grounded observations from authorized
-  records; model failure falls back to deterministic results. See the behavior
-  and cost controls below.
-- **Reminders and notifications:** saved reminder rules, persistent in-app delivery,
-  read/dismiss state, and optional browser alerts while Dehaze is open.
-- **Settings:** account-scoped organization, reminder, scheduling, and assistant
-  preferences. Five appearances: Original Dehaze Light/Dark, Calm Editorial,
-  Precision Workspace, and Ambient Intelligence. System mode follows the device
-  for Original Light/Dark. Reduced-motion preferences are supported.
-- **Public site and authentication:** homepage, email/password sign-in/registration,
-  Privacy and Terms pages, session restoration, and authenticated workspace access.
-
-### Daily Brief behavior and cost controls
-
-AI assistance is **off by default**. Enable **AI-assisted Daily Brief** in
-Settings > AI Assistant and click **Save preferences** to apply the change.
-
-- With AI off, Overview and **Refresh** use the deterministic briefing. The backend
-  enforces the saved preference, including requests that change Calendar inclusion;
-  a changed summary does not by itself mean a model call occurred.
-- With AI enabled, the backend can generate a brief for a new local-day cache.
-  The cache is scoped to the account, timezone, and Calendar-inclusion choice;
-  ordinary Overview visits reuse matching cached results rather than calling AI
-  on every visit. Changing timezone or Calendar inclusion can select a new cache.
-- Relevant record changes during the same day produce an updated deterministic
-  briefing marked stale instead of automatic paid regeneration. **Refresh with AI**
-  requests regeneration, subject to a 60-second cooldown and a generation lease
-  that prevents duplicate simultaneous requests.
-- AI generation may consume API credits. Turning it off prevents new Daily Brief
-  model calls; requests already in progress may finish. The brief never executes
-  task, routine, or Calendar mutations.
+- **Tasks and Notes:** Organize responsibilities using Thought Inbox, In Focus, and On the Horizon, with priorities, deadlines, and automatic organization.
+- **AI Assistant:** Manage tasks and calendar events through natural-language conversations, with contextual assistance, Quick Capture, and confirmation of proposed actions.
+- **Calendar Integration:** View and manage scheduled events through a calendar interface with Google Calendar integration.
+- **Screenshot Import:** Extract tasks and events from screenshots into editable drafts for review and confirmation.
+- **Routines and Reminders:** Manage recurring responsibilities, schedule reminders, and receive in-app notifications.
+- **Daily Brief:** Review upcoming tasks and events through a daily summary, with optional AI-generated insights.
+- **Customization:** Adjust organization preferences and choose from five appearance themes.
 
 ## Technology Stack
 
-| Layer | Implementation |
+| Component | Technologies |
 | --- | --- |
-| Frontend | React, Vite, JavaScript, semantic CSS theme tokens; Supabase JS client |
-| API | Python, FastAPI, Pydantic, Uvicorn; shared services with explicit persistence implementations |
-| Persistence/authentication | Supabase PostgreSQL/Auth, psycopg 3, verified asymmetric JWTs, explicit ownership predicates and forced RLS |
-| Local development | SQLite single-workspace mode; not a public multi-user deployment mode |
-| AI | OpenAI API for structured tool calling, screenshot interpretation, and grounded brief selection |
-| Calendar | Official Google Calendar API client and OAuth libraries; encrypted per-user credentials |
-| Background work | APScheduler wake-ups; PostgreSQL owns notification, lease, deduplication, and cleanup state |
-| Hosting | Vercel frontend, Railway FastAPI and separate persistent worker, Supabase database/authentication |
+| Frontend | React, Vite, JavaScript, CSS |
+| Backend | Python, FastAPI, Pydantic, Uvicorn |
+| Database & Authentication | Supabase (PostgreSQL and Authentication), SQLite for local development |
+| AI Integration | OpenAI API for natural-language interaction, screenshot interpretation, and optional AI-generated summaries |
+| Calendar Integration | Google Calendar API and OAuth 2.0 |
+| Background Processing | APScheduler for reminders and scheduled maintenance |
+| Hosting | Vercel (frontend), Railway (backend and background worker), Supabase (database and authentication) |
+| Development | OpenAI Codex |
 
-The browser calls FastAPI through the centralized authenticated transport. Services
-validate actions and revisions; PostgreSQL operations use transaction-local owner
-identity. Calendar credentials and AI/database secrets remain server-side. Web
-replicas do not run the Railway dispatch loops or apply migrations at startup.
+Dehaze uses a React frontend connected to a FastAPI backend, which handles application logic, AI requests, database operations, and Google Calendar integration. Supabase provides persistent storage and user authentication, while background processing supports reminders and notifications.
+
+The application is deployed using Vercel, Railway, and Supabase.
 
 Primary resources are [React](https://react.dev/), [Vite](https://vite.dev/),
 [FastAPI](https://fastapi.tiangolo.com/), [Supabase](https://supabase.com/docs),
@@ -101,6 +46,21 @@ Primary resources are [React](https://react.dev/), [Vite](https://vite.dev/),
 [Google Calendar API](https://developers.google.com/workspace/calendar/api),
 [psycopg](https://www.psycopg.org/psycopg3/docs/), and
 [APScheduler](https://apscheduler.readthedocs.io/en/3.x/).
+
+## Deliverables
+Functional web app that demonstrates task/event creation capability from natural language. Demo includes screenshot interpretation into a calendar event, as well as use cases from a student standpoint (i.e. Remind me EGR404 lab is due Wednesday). Support task management, dashboard featuring an agenda/task overview, AI chat implementation. 
+
+## Timeline
+1.	Initial setup: Establish architecture and useful tools 
+2.	Model task recognition, format, management. Define necessary operations.
+3.	Basic Streamlit interface and dashboard with SQLite database persistence 
+4.	AI Assistant integration (basic chat functionality with OpenAI API, expected response)
+5.	AI Structuring and Tools (tool calls, output structure), allow AI to perform task-management tools and operations.
+6.	Start frontend React development, integrate FastAPI and backend
+7.	Calendar Integration – Integrate with Google Calendar events, attempt notification delivery
+8.	Visual recognition – Interpret screenshots, create events, if necessary, events to be approved.
+9.	Final database integration, application tests, potential voice input if time permits
+
 ## Getting Started
 
 Commands below run from the repository root in PowerShell. Use Python **3.12**
@@ -298,15 +258,7 @@ origins for the intended environment.
 
 ## Known Limitations
 
-- AI and screenshot extraction require an accessible, compatible OpenAI model and
-  can incur API costs. Source grounding/validation reduces unsupported output but
-  does not make AI judgment infallible. Review consequential changes.
-- Google consent/testing restrictions and token revocation can require reconnecting.
-  Calendar reads occur on refresh; automatic watch-channel/push synchronization is
-  not implemented. Deleted Calendar events are not recreated by Undo.
-- Notification timing depends on a running worker and polling/lease recovery.
-  Browser alerts are not background Web Push.
-- Account deletion and data export are not implemented. JWT expiration applies;
-  user revocation is not rechecked on every request. See the public Privacy/Terms
-  pages and [AI safeguards](backend/AI_SAFETY.md) for relevant behavior.
-- Dedicated voice capture and semantic/vector retrieval are not implemented.
+- **AI functionality:** Natural-language interactions, screenshot interpretation, and AI-generated summaries require access to the OpenAI API and may incur usage costs. AI-generated results should be reviewed for accuracy.
+- **Google Calendar:** Integration requires Google OAuth authorization. Users may need to reconnect their accounts if authorization expires or is revoked. Calendar updates are not synchronized automatically in real time.
+- **Notifications:** Reminders depend on the background worker being active. Browser notifications require Dehaze to be open and do not support background push notifications.
+- **Account Management:** Account deletion and data export are not currently implemented.
