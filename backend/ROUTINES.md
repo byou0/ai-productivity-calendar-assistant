@@ -181,7 +181,7 @@ before checking state. Repeated identical mark requests return the persisted
 receipt; conflicting reuse of request IDs is rejected. Creation itself does not
 yet have an idempotency-key contract.
 
-## Frontend and remaining integration
+## Frontend
 
 Item list/detail/update responses include optional `recurrence` metadata with
 the current actionable target and next occurrence. Existing category/filter

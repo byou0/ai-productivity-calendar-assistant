@@ -31,17 +31,56 @@ class DailyBriefTests(unittest.TestCase):
         self.select=Mock(return_value=brief.Selection(items=[brief.Pick(key='task:1',reason='due_today')]))
 
     def generate(self,**kwargs):
-        return brief.generate(self.repo,self.rows,'America/New_York',now=NOW,select=self.select,**kwargs)
+        return brief.generate(self.repo,self.rows,'America/New_York',now=NOW,ai_enabled=True,select=self.select,**kwargs)
+
+    def test_disabled_by_default_and_refresh_never_calls_model(self):
+        for day in (NOW,NOW+timedelta(days=1)):
+            result=brief.generate(self.repo,self.rows,'America/New_York',refresh=True,now=day,select=self.select)
+            self.assertEqual(result['mode'],'deterministic')
+        self.select.assert_not_called()
+
+    def test_disabling_ignores_assisted_cache_without_destroying_it(self):
+        self.generate()
+        disabled=brief.generate(self.repo,self.rows,'America/New_York',now=NOW,select=self.select)
+        self.assertEqual(disabled['mode'],'deterministic')
+        self.assertEqual(self.generate()['mode'],'assisted')
+        self.select.assert_called_once()
+
+    def test_api_requires_saved_opt_in_even_for_explicit_refresh(self):
+        from backend.main import app
+        from backend.preferences import defaults
+        with TestClient(app) as client,patch.object(brief,'model_select',return_value=self.select.return_value) as model:
+            item=client.post('/items',json={'title':'Cost control fixture','type':'task','section':'in_focus','section_mode':'manual'})
+            self.assertEqual(item.status_code,201,item.text)
+            # Use the authorized source key selected by the actual endpoint.
+            model.side_effect=lambda rows: brief.Selection(items=[brief.Pick(key=rows[0]['key'],reason=rows[0]['reasons'][0])])
+            self.assertFalse(client.get('/settings').json()['values']['daily_brief_ai_enabled'])
+            for body in ({},{'refresh':True}):
+                reply=client.post('/daily-brief',json=body)
+                self.assertEqual(reply.status_code,200,reply.text)
+                self.assertEqual(reply.json()['mode'],'deterministic')
+            model.assert_not_called()
+            self.assertEqual(client.post('/daily-brief',json={'ai_enabled':True}).status_code,422)
+            values={**defaults(),'daily_brief_ai_enabled':True}
+            saved=client.put('/settings',json={**values,'expected_revision':0})
+            self.assertEqual(saved.status_code,200,saved.text)
+            self.assertTrue(client.get('/settings').json()['values']['daily_brief_ai_enabled'])
+            self.assertEqual(client.post('/daily-brief',json={}).json()['mode'],'assisted')
+            client.post('/daily-brief',json={});model.assert_called_once()
+            saved=client.put('/settings',json={**values,'daily_brief_ai_enabled':False,'expected_revision':saved.json()['revision']})
+            self.assertEqual(saved.status_code,200,saved.text)
+            self.assertEqual(client.post('/daily-brief',json={'refresh':True}).json()['mode'],'deterministic')
+            model.assert_called_once()
 
     def test_cache_is_persistent_and_daily(self):
         first=self.generate()
         self.assertEqual(first['mode'],'assisted')
         self.assertEqual(self.generate(),first)
-        brief.generate(Repository(),self.rows,'America/New_York',now=NOW+timedelta(days=1),select=self.select)
+        brief.generate(Repository(),self.rows,'America/New_York',now=NOW+timedelta(days=1),ai_enabled=True,select=self.select)
         self.assertEqual(self.select.call_count,2)
 
     def test_empty_does_not_call_ai(self):
-        result=brief.generate(self.repo,[],'UTC',now=NOW,select=self.select)
+        result=brief.generate(self.repo,[],'UTC',now=NOW,ai_enabled=True,select=self.select)
         self.select.assert_not_called()
         self.assertIn('Nothing urgent',result['summary'])
 
@@ -55,7 +94,7 @@ class DailyBriefTests(unittest.TestCase):
     def test_manual_refresh_and_cooldown(self):
         self.generate()
         self.assertIn('refresh_available_at',self.generate(refresh=True))
-        brief.generate(self.repo,self.rows,'America/New_York',refresh=True,now=NOW+timedelta(minutes=2),select=self.select)
+        brief.generate(self.repo,self.rows,'America/New_York',refresh=True,now=NOW+timedelta(minutes=2),ai_enabled=True,select=self.select)
         self.assertEqual(self.select.call_count,2)
 
     def test_timeout_invalid_id_and_invalid_reason_fall_back(self):
@@ -121,9 +160,9 @@ class DailyBriefTests(unittest.TestCase):
             entered.set(); release.wait(5)
             return self.select.return_value
         with ThreadPoolExecutor(max_workers=2) as workers:
-            first=workers.submit(brief.generate,self.repo,self.rows,'UTC',now=NOW,select=select)
+            first=workers.submit(brief.generate,self.repo,self.rows,'UTC',now=NOW,ai_enabled=True,select=select)
             self.assertTrue(entered.wait(3))
-            second=brief.generate(Repository(),self.rows,'UTC',now=NOW,select=self.select)
+            second=brief.generate(Repository(),self.rows,'UTC',now=NOW,ai_enabled=True,select=self.select)
             self.assertTrue(second['processing'])
             self.select.assert_not_called()
             release.set();self.assertEqual(first.result()['mode'],'assisted')
@@ -135,7 +174,7 @@ class DailyBriefTests(unittest.TestCase):
 
     def test_calendar_cache_is_separate_from_workspace_only_cache(self):
         self.generate()
-        brief.generate(self.repo,self.rows,'America/New_York',True,now=NOW,select=self.select)
+        brief.generate(self.repo,self.rows,'America/New_York',True,now=NOW,ai_enabled=True,select=self.select)
         self.assertEqual(self.select.call_count,2)
 
     def test_actual_route_and_missing_auth_fail_closed(self):

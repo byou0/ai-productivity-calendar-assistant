@@ -39,8 +39,7 @@ scheduled notifications.
 Use project root `frontend`, framework Vite, install `npm ci`, build
 `npm run build:release`, and output `dist`. The public API URL is the Railway
 HTTPS root without `/api`. Configure exact Supabase Auth redirect origins and
-CORS_ALLOWED_ORIGINS, and rebuild after changing public Vite values. Public pages
-and authentication forms use the same application; no preview adapter is involved.
+CORS_ALLOWED_ORIGINS, and rebuild after changing public Vite values. Public pages and authentication forms use the same React application.
 
 ### Frontend: public build-time values
 
@@ -103,9 +102,8 @@ plan's pool limits before increasing replicas. Never run `--reload` in productio
 Supabase Auth's **Site URL** must be the production frontend URL. Allow the exact
 frontend redirect origin used by signup (`window.location.origin`), and explicitly
 retain local development redirects only where intended. Prefer exact production
-redirects; avoid broad production wildcard allowlists. The app currently supports
-email/password with PKCE session handling; a successful notification test using a
-mock auth service does not replace a real deployed sign-in/email-confirmation test.
+redirects; avoid broad production wildcard allowlists. The app supports email/password with PKCE session handling. Verify sign-in and
+email confirmation against the deployed Supabase project before release.
 
 Verify custom SMTP and Auth email limits before opening public email signup.
 Supabase's default email service is for testing and restricts delivery to project

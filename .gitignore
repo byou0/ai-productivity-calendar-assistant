@@ -263,3 +263,15 @@ __marimo__/
 
 # Generated browser acceptance evidence
 /test-results/
+
+# Generated frontend/browser review output (keep regression scripts and specs)
+node_modules/
+.idea/
+/frontend/ui-review/
+/frontend/coverage/
+/frontend/playwright-report/
+/frontend/test-results/
+coverage/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

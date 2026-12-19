@@ -4,13 +4,15 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-let server, Dialog, Chat, Row, Settings, chatState, settingDefaults
+let server, Dialog, Chat, Row, Settings, Brief, Switch, chatState, settingDefaults
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, watch: null, ws: false } })
   Dialog = (await server.ssrLoadModule('/src/components/ConfirmationDialog.jsx')).default
   Chat = (await server.ssrLoadModule('/src/components/ChatPage.jsx')).default
   Row = (await server.ssrLoadModule('/src/components/ItemList.jsx')).ItemRow
   Settings=(await server.ssrLoadModule('/src/settings/SettingsPage.jsx')).default
+  Brief=(await server.ssrLoadModule('/src/components/DailyBrief.jsx')).default
+  Switch=(await server.ssrLoadModule('/src/components/SettingSwitch.jsx')).default
   chatState=await server.ssrLoadModule('/src/utils/chat.js')
   settingDefaults=(await server.ssrLoadModule('/src/settings/state.js')).defaults
 })
@@ -78,4 +80,32 @@ test('Settings header exposes save state and reload without duplicate save feedb
   assert.match(failed,/Preferences unavailable/)
   assert.match(failed,/role="alert"/)
  } finally {chatState.writeChatState('settings.draft',null)}
+})
+
+test('Daily Brief makes AI opt-in and refresh cost explicit',()=>{
+ const plain=renderToStaticMarkup(createElement(Brief,{items:[],loading:false,incomplete:false}))
+ assert.match(plain,/AI assistance is off/)
+ assert.doesNotMatch(plain,/Refresh with AI/)
+ const assisted=renderToStaticMarkup(createElement(Brief,{items:[],loading:false,incomplete:false,aiEnabled:true}))
+ assert.match(assisted,/Refresh with AI/)
+ chatState.writeChatState('settings.category','assistant')
+ chatState.writeChatState('settings.draft',null)
+ const settings=renderToStaticMarkup(createElement(Settings,{preferences:{saved:{values:settingDefaults,revision:0},available:true}}))
+ assert.match(settings,/AI-assisted Daily Brief/)
+ assert.match(settings,/Off by default/)
+ assert.match(settings,/API credits/)
+ chatState.writeChatState('settings.category','appearance')
+})
+
+test('binary settings use a named switch with explicit state and a non-submit button',()=>{
+ for(const checked of [false,true]) {
+  const html=renderToStaticMarkup(createElement(Switch,{label:'AI-assisted Daily Brief',checked,onChange(){},descriptionId:'help'}))
+  assert.match(html,/type="button"/)
+  assert.match(html,/role="switch"/)
+  assert.match(html,new RegExp('aria-checked="'+checked+'"'))
+  assert.match(html,/aria-label="AI-assisted Daily Brief"/)
+  assert.match(html,/aria-describedby="help"/)
+ }
+ const disabled=renderToStaticMarkup(createElement(Switch,{label:'Setting',checked:false,disabled:true,onChange(){}}))
+ assert.match(disabled,/disabled=""/)
 })

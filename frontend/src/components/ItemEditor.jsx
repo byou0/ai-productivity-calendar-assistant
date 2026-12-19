@@ -186,7 +186,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
           {error && <p role="alert" className="inline-error">{error}</p>}
         </fieldset>
       </form>
-      {!creating && <><ReminderList item={item} />{!features.notifications && <p className="field-hint">Reminders are saved; notification delivery is not enabled in PostgreSQL mode yet.</p>}</>}
+      {!creating && <><ReminderList item={item} />{!features.notifications && <p className="field-hint">Reminder notes are saved. Scheduled app alerts are disabled in this interface.</p>}</>}
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
     </div>
     <footer className="form-actions item-editor-actions">{onCapture && <button className="button secondary" type="button" disabled={busy} onClick={onCapture}>Quick Capture</button>}{!creating && onAsk && <button className="button secondary" type="button" disabled={busy} onClick={async () => { if (formRef.current?.dataset.dirty && !await confirm('Close without saving before discussing the saved item?')) return; onClose(); onAsk(item) }}>Ask AI</button>}<button className="button secondary" type="button" disabled={busy} onClick={close}>Cancel</button><button className="button primary" type="submit" form={formId} disabled={busy || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? type === 'note' ? 'Create note' : 'Create task' : 'Save changes'}<Icon name="check" size={15} /></button></footer>

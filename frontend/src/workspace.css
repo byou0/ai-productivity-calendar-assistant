@@ -6,6 +6,7 @@
 .daily-brief p { font-size: 14px; line-height: 1.6; margin-top: 5px; }
 .daily-brief small { display: block; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--secondary-ink); }
 .daily-brief button { flex-shrink: 0; }
+.daily-brief a { color:var(--green); text-underline-offset:3px; }
 
 .assistant-surface { max-width: none; max-height: none; padding: 0; border: 0; background: var(--surface); color: var(--ink); }
 .assistant-surface[open] { display: flex; flex-direction: column; }

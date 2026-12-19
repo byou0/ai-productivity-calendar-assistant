@@ -1,7 +1,6 @@
 """Small official-client adapter: bounded transport, sanitized errors, and ETag headers.
 
-gcsa remains available for prototypes. Its mutation methods execute requests internally,
-so this adapter uses the approved official-client fallback for conditional writes.
+Uses the official Google client so conditional writes can supply ETag headers.
 """
 
 from contextlib import contextmanager

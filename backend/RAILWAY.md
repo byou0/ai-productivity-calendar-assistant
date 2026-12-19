@@ -36,7 +36,7 @@ Local SQLite development continues using `backend.main:app` outside this image.
 
 The web API is mounted at the root: `/items`, `/chat/...`, `/calendar/...`,
 `/health/ready`. Do not use `backend.vercel_app`, `--root-path /api`, or add `/api`
-to the Railway frontend URL. The experimental Vercel adapter remains isolated.
+to the Railway frontend URL. The alternate Vercel adapter is not used by Railway.
 Readiness checks database connectivity; `/health/live` is process liveness.
 Railway health checks gate deployment, but do not provide continuous monitoring.
 

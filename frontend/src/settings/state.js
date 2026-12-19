@@ -1,5 +1,5 @@
 export const appearances=['light','dark','system','editorial','precision','ambient']
-export const defaults = { appearance:'light', motion:'system', default_placement:'automatic', upcoming_window_days:7, task_sort:'default', organization_timezone:null, response_style:'balanced', assistant_tone:'calm', reminder_offset_minutes:0, reminder_date_hour:9, event_duration_minutes:60 }
+export const defaults = { appearance:'light', motion:'system', default_placement:'automatic', upcoming_window_days:7, task_sort:'default', organization_timezone:null, response_style:'balanced', daily_brief_ai_enabled:false, assistant_tone:'calm', reminder_offset_minutes:0, reminder_date_hour:9, event_duration_minutes:60 }
 let snapshot = defaults
 let appearanceChange = 0
 export const currentPreferences = () => snapshot

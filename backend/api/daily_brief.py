@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 from backend.api.items import item_timezone
 from backend.services import daily_brief as service
+from backend.preferences import current
 
 
 class BriefRequest(BaseModel):
@@ -35,5 +36,5 @@ def router(verifier=lambda:None, database=lambda:None):
             except Exception:
                 pass
         candidates=service.sources(tasks,routines,events,now,zone)
-        return service.generate(repository,candidates,zone,body.include_calendar,body.refresh,now)
+        return service.generate(repository,candidates,zone,body.include_calendar,body.refresh,now,ai_enabled=bool((current.get() or {}).get('daily_brief_ai_enabled',False)))
     return routes

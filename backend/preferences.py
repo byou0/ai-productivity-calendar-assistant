@@ -15,6 +15,7 @@ class Preferences(BaseModel):
     task_sort: Literal['default','deadline','priority'] = 'default'
     organization_timezone: str | None = Field(default=None, max_length=80)
     response_style: Literal['balanced','concise','detailed'] = 'balanced'
+    daily_brief_ai_enabled: bool = False
     assistant_tone: Literal['calm','direct','supportive'] = 'calm'
     reminder_offset_minutes: int = Field(default=0, ge=0, le=10080)
     reminder_date_hour: int = Field(default=9, ge=0, le=23)

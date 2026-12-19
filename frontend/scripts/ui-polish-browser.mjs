@@ -65,7 +65,7 @@ const reloadApp = async () => {
  await until(`performance.timeOrigin!==${stamp} && document.readyState==='complete' && !!document.querySelector('.app-shell')`)
 }
 const phase = process.argv[2] || 'after'
-const dir = process.env.UI_REVIEW_DIR || 'frontend/ui-review'
+const dir = process.env.UI_REVIEW_DIR || 'test-results/ui'
 await fs.mkdir(dir, { recursive: true })
 const writes = []
 let preferenceRecord={values:{...settingDefaults},revision:0}

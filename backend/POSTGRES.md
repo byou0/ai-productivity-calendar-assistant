@@ -72,11 +72,10 @@ Scheduling actions journal before/after parent, rule and mark state. Undo covers
 creation, edits, pause/resume, occurrence marks, recurrence changes, and reminder
 creation/edits when state still matches. Undo tombstones marks to preserve retry
 receipts. It refuses schedule removal if the new rule has any history, unrelated
-newer changes, and unsafe dependency reversal. Deleted reminders cannot yet be
+newer changes, and unsafe dependency reversal. Deleted reminders cannot be
 restored; deletion requires confirmation and has no Undo control. A grouped Undo
-that encounters a conflict rolls back entirely. Undoing several consecutive
-changes on the same parent may require a future revision-rebasing enhancement;
-no history is overwritten to force success.
+that encounters a conflict rolls back entirely. Undoing several consecutive changes on the same parent can encounter a revision
+conflict; no history is overwritten to force success.
 
 No new migration is needed: existing owner-aware tables, constraints, forced RLS
 and grants support these repositories. Existing migration files remain unchanged.
@@ -145,6 +144,18 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
 2. Prepare a new PostgreSQL database or an empty `app` schema. Existing SQLite
    data is not imported, changed, or deleted. No live Supabase connection is made
    by local tests unless explicitly configured; integration tests reject remote hosts.
+   Before applying migrations to a **new** environment, create the three dedicated
+   roles below as the database administrator. Do not recreate existing roles.
+   Set separate passwords securely using the database administration tool; never
+   commit them or grant role memberships. Creating the roles first lets migrations
+   0003 and 0005 install their execution-only maintenance grants atomically.
+
+   ```sql
+   CREATE ROLE dehaze_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+   CREATE ROLE dehaze_chat_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 8;
+   CREATE ROLE dehaze_notification_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 8;
+   ```
+
 3. Supply a **separate migration administrator** URL as `MIGRATION_DATABASE_URL`,
    using a direct/session connection, not a transaction-pooling endpoint. Run:
 
@@ -164,15 +175,15 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
    presence remain significant. `.gitattributes` pins migration SQL to LF for
    future checkouts. A real content change still requires a new migration.
 
-4. Provision a dedicated runtime login. For example, as an administrator:
+4. After all migrations, finish the runtime grants as administrator:
 
    ```sql
-   CREATE ROLE dehaze_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
-   -- Set its password securely using your database administration tool.
    GRANT USAGE ON SCHEMA app TO dehaze_api;
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO dehaze_api;
    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO dehaze_api;
    REVOKE INSERT, UPDATE, DELETE ON app.schema_migrations FROM dehaze_api;
+   REVOKE DELETE ON app.user_preferences FROM dehaze_api;
+   GRANT EXECUTE ON FUNCTION app.current_owner() TO dehaze_api;
    ```
 
    Set `DATABASE_URL` to this login, **not** the Supabase `postgres` login or a
@@ -198,7 +209,7 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
 
    The frontend Supabase session controller now supplies `Authorization: Bearer`
    automatically to the existing API transport. Configure public variables as
-   described in [frontend setup](../frontend/README.md#supabase-authentication-and-postgresql-mode).
+   described in [frontend setup](../frontend/README.md#routes-and-authentication).
    Do not put database URLs or server secrets into Vite variables. Remote database URLs must explicitly specify TLS
    (`sslmode=require` at minimum; prefer certificate verification where available).
 
@@ -244,8 +255,8 @@ Dates/instants use PostgreSQL DATE/TIMESTAMPTZ; structured future state uses JSO
 The repository serializes dates to the existing ISO wire representation. Future
 repositories must adapt explicitly to these types; no legacy SQL translation is
 performed. The former local `notification_workspace` singleton is not migrated.
-Polymorphic notification source references and action JSON targets still require
-owner-scoped service validation when those repositories are ported.
+Polymorphic notification source references and action JSON targets are validated
+by owner-scoped services in addition to database constraints.
 
 Keep IDs and ownership intact in any later explicit SQLite import. No existing
 records or Google credentials are automatically assigned to newly signed-in users.
@@ -298,10 +309,10 @@ that connection or `MIGRATION_DATABASE_URL`. Missing/invalid maintenance credent
 log a safe disabled message and leave API expiration enforcement operational.
 Keep migration credentials out of deployed runtime environments.
 
-Each managed API process can run a 60-second wake-up using its separate bounded
-maintenance pool; database row locks coordinate processes. No separate OS process
-is required. A separately isolated worker is an optional deployment hardening
-choice if maintenance credentials must not reside in API-process memory. `CHAT_CLEANUP_ENABLED=0` disables the wake-up (not request
+The generic development app can run a 60-second cleanup wake-up with a separate
+maintenance pool; database locks coordinate processes. The selected Railway
+entrypoint disables embedded scheduling: the separate combined background worker
+performs cleanup and notifications, keeping maintenance credentials out of web replicas. `CHAT_CLEANUP_ENABLED=0` disables the wake-up (not request
 expiration). A continuously running backend instance is required for timely
 cleanup on Railway/Render; suspended instances catch up after restart. No extra
 service is required. Active processing and uncertain external actions/Undo defer

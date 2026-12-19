@@ -118,12 +118,14 @@ def render(candidates, selection, mode, stamp=None, **extra):
     return dict(summary=summary, items=rows, mode=mode, updated_at=stamp, stale=False, processing=False, **extra)
 
 
-def generate(repository, candidates, zone, include_calendar=False, refresh=False, now=None, select=None):
+def generate(repository, candidates, zone, include_calendar=False, refresh=False, now=None, select=None, ai_enabled=False):
     now = now or datetime.now(timezone.utc)
     day = now.astimezone(ZoneInfo(zone)).date().isoformat()
     fingerprint = sha256(json.dumps(candidates, sort_keys=True, default=str).encode()).hexdigest()
     fallback_selection = Selection(items=[Pick(key=r['key'],reason=r['reasons'][0]) for r in candidates[:3]])
     fallback = render(candidates, fallback_selection, 'deterministic')
+    if not ai_enabled:
+        return fallback
     token = str(uuid4())
     with repository.lock(zone, include_calendar) as (state, save):
         same_day = state.get('day') == day

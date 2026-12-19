@@ -35,19 +35,9 @@ Notification choices and delivery are supported after migration 0005 and dedicat
 
 ## Verification
 
-Use `TEST_POSTGRES_ADMIN_URL` only for disposable local PostgreSQL: fixtures create/drop their own generated database/roles, never Supabase. Mock OpenAI and Google.
-
-```powershell
-backend\.venv\Scripts\python.exe -m unittest backend.postgres.tests.test_screenshot_postgres -v
-backend\.venv\Scripts\python.exe -m unittest discover -s backend/postgres/tests -t .
-# SQLite checks: DATABASE_URL must be empty in the test process.
-backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests
-backend\.venv\Scripts\python.exe -m unittest discover -s tests -p test_screenshot_import.py
-cd frontend
-node --test tests/*.test.js specs/*.test.js
-npm.cmd run lint
-npm.cmd run build
-```
+See [TESTING.md](TESTING.md) for maintained regression commands, disposable
+PostgreSQL requirements, and mocked-provider boundaries. Use the frontend test
+suite for extraction selection, confirmation and retry coverage.
 
 ## Manual acceptance
 

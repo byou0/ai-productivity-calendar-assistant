@@ -81,7 +81,7 @@ The default discovery command skips this opt-in suite and local-admin fixtures.
 
 From the repository root:
 
-- `backend/.venv/Scripts/python.exe scripts/verify_workspace.py --legacy`
+- `python scripts/verify_workspace.py`
 - `npm --prefix frontend run test:auth`
 - `npm --prefix frontend run lint`
 - `npm --prefix frontend run build:release`
@@ -99,3 +99,9 @@ credentials. PUBLIC_APP_URL selects a loopback-only origin, including a built Vi
 preview on port 4174. Use harmless public Supabase configuration for isolated
 signed-out checks, never production tokens. Screenshots go to ignored test-results.
 Neither harness is an alternate frontend or proof of hosted authentication.
+
+The optional `--legacy` switch needs additional local `backend/tests` modules that
+are not all tracked in this repository. It is not the clean-clone regression command.
+Keep local fixtures intact; use the maintained runner and PostgreSQL test discovery
+above for reproducible checkout verification. Neither skipped database tests nor
+mocked provider responses establish hosted integration success.
