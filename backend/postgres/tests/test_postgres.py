@@ -29,10 +29,11 @@ from backend.postgres.tests.chat_checks import ChatChecks
 from backend.postgres.tests.scheduling_checks import SchedulingChecks
 from backend.postgres.tests.calendar_checks import CalendarChecks
 from backend.postgres.tests.lifecycle_checks import LifecycleChecks
+from backend.postgres.tests.brief_checks import BriefChecks
 
 
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_ADMIN_URL'), 'Real PostgreSQL unavailable: set TEST_POSTGRES_ADMIN_URL to a disposable LOCAL administrator connection.')
-class PostgresTests(LifecycleChecks,CalendarChecks, SchedulingChecks, ChatChecks, unittest.TestCase):
+class PostgresTests(BriefChecks,LifecycleChecks,CalendarChecks, SchedulingChecks, ChatChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         admin = os.environ['TEST_POSTGRES_ADMIN_URL']

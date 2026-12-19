@@ -88,8 +88,7 @@ credentials and `X-Dehaze-Calendar: 1` opt-in boundary. Original images are not
 persisted; reviewed source excerpts are retained in the existing journals/captures.
 Old unfinished individual screenshot saves retain their original recovery path.
 
-No schema migration or new dependency is needed. The application still has its
-existing single local-workspace identity model, **not authenticated multi-user
-isolation**. Conversation controls are scoped to their conversation and Calendar
-access uses its existing local-account safeguards. Deployment with multiple users
-requires the separate authentication/ownership work.
+Bulk creation supports local SQLite and authenticated PostgreSQL. PostgreSQL
+uses verified Supabase identity, owner-scoped repositories and forced RLS.
+Conversation and action references are revalidated before execution; Calendar
+writes retain their per-user authorization and confirmation requirements.

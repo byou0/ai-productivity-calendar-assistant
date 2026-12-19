@@ -7,6 +7,11 @@ TASK_SECTIONS = ('in_focus', 'on_horizon')
 
 
 def create_fields(item, capture_id=None):
+    from backend.preferences import current
+    pref=current.get() or {}
+    if item.type == 'task' and 'section' not in item.model_fields_set and pref:
+        placement=pref.get('default_placement','automatic')
+        item=item.model_copy(update={'section':'in_focus' if placement=='automatic' else placement, 'section_mode':'automatic' if placement=='automatic' else 'manual'})
     fields = item.model_dump(mode='json', exclude={'recurrence_schedule', 'notification'})
     if item.recurrence_schedule:
         from backend.recurrence import DUE_FIELDS

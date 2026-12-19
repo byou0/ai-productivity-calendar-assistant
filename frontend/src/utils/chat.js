@@ -1,4 +1,4 @@
-import { workspaceScope } from '../auth/workspace.js'
+import { onWorkspaceLeave, workspaceScope } from '../auth/workspace.js'
 const prefix = 'dehaze.chat.'
 const memory = new Map()
 
@@ -102,3 +102,21 @@ export function captureExpiryDelay(conversation, now = Date.now()) {
   const remaining = activity + 24 * 60 * 60 * 1000 - now
   return remaining > 0 ? Math.min(remaining, 2147483647) : 60000
 }
+
+// Clear only this temporary thread after successful backend retirement. Import
+// review is independent, and permanent Chat drafts/outboxes are left untouched.
+export function clearCaptureState(storage = bindChatState(), id = storage.read(selectionKey(true))) {
+  // Another window may have selected a different capture during retirement.
+  if (storage.read(selectionKey(true)) === id) {
+    storage.write(selectionKey(true), null)
+    storage.write(draftKey(null, true), null)
+  }
+  if (storage.read(creationKey(true)) === id) storage.write(creationKey(true), null)
+  if (id) for (const key of [`draft.${id}`, `edit.${id}`, `outbox.${id}`]) storage.write(key, null)
+}
+
+onWorkspaceLeave((scope) => {
+  const storage = { read: (key) => readChatState(key, null, scope), write: (key, value) => writeChatState(key, value, scope) }
+  clearCaptureState(storage)
+  for (const key of ['manual.text', 'manual.dueDate', 'manual.recurrence', 'today.draft', 'draft.null', 'context.null', 'assistant.origin']) storage.write(key, null)
+})

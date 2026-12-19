@@ -4,6 +4,7 @@ import os
 import logging
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from psycopg import IntegrityError, OperationalError
@@ -120,17 +121,33 @@ def create_app(pool=None, verifier=current_user):
     @router.get('/captures/{ident}', response_model=CaptureResult)
     def capture_detail(ident: int, user=Depends(verifier), pool=Depends(db)):
         return checked(items.get_capture, pool, user, ident)
-    app.include_router(router)
+    from backend import preferences
+    async def preference_context(user=Depends(verifier), pool=Depends(db)):
+        saved=await run_in_threadpool(preferences.for_user,pool,user)
+        token=preferences.current.set(saved['values'] if saved['revision'] else None)
+        try: yield
+        finally: preferences.current.reset(token)
+    @router.get('/settings')
+    def read_settings(user=Depends(verifier),pool=Depends(db)):
+        with database.owned_transaction(pool,user) as conn:
+            return preferences.read(conn,user)
+    @router.put('/settings')
+    def write_settings(body: preferences.PreferenceWrite,user=Depends(verifier),pool=Depends(db)):
+        with database.owned_transaction(pool,user) as conn:
+            return preferences.save(conn,body,user)
+    app.include_router(router, dependencies=[Depends(preference_context)])
+    from backend.api.daily_brief import router as daily_brief_router
+    app.include_router(daily_brief_router(verifier, db), dependencies=[Depends(preference_context)])
     from backend.postgres.chat_routes import router as chat_router
-    app.include_router(chat_router(verifier,db))
+    app.include_router(chat_router(verifier,db), dependencies=[Depends(preference_context)])
     from backend.postgres.scheduling_routes import router as scheduling_router
-    app.include_router(scheduling_router(verifier,db))
+    app.include_router(scheduling_router(verifier,db), dependencies=[Depends(preference_context)])
     from backend.postgres.calendar_routes import router as calendar_router
     app.include_router(calendar_router(verifier,db))
     from backend.postgres.screenshot_routes import router as screenshot_router
-    app.include_router(screenshot_router(verifier,db))
+    app.include_router(screenshot_router(verifier,db), dependencies=[Depends(preference_context)])
     from backend.postgres.notification_routes import router as notification_router
-    app.include_router(notification_router(verifier,db))
+    app.include_router(notification_router(verifier,db), dependencies=[Depends(preference_context)])
 
     @app.get('/health/live')
     def live():

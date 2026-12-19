@@ -170,6 +170,7 @@ def prepare(operation, parsed):
             raise CalendarFailure(409, 'stale_event', 'This event changed. Retrieve current details before proposing a change.')
         payload['calendar_id'] = event['calendar_id']
         payload['_before'] = event
+        payload['_calendar_name'] = event.get('calendar_name') or event['calendar_id']
         payload['_target_title'] = event['title']
     else:
         payload['_target_title'] = parsed.event.title

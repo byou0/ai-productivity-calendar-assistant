@@ -68,6 +68,23 @@ class InteractionSafetyTests(unittest.TestCase):
         for request in self.requests:
             self.assert_policy(request)
 
+    def test_temporary_scratchpad_policy_does_not_turn_discussion_into_automatic_capture(self):
+        def tool(call):
+            self.fail('Mocked discussion must not call a mutation tool')
+        tool.source = 'quick_capture'
+        self.reply('Maybe organize the parts drawer sometime next week.', [response('We can explore that idea without saving it.')], tool)
+        policy = self.requests[-1]['input'][0]['content']
+        self.assertIn('temporary AI scratchpad', policy)
+        self.assertIn('do not silently create a task or note', policy)
+        self.assertIn('Explicit, sufficiently specified reversible single-item', policy)
+        self.assertIn('Calendar approval', policy)
+        self.assertIn('respond conversationally by default', policy)
+        self.assertIn('Do not routinely end replies by offering to save', policy)
+        self.assertIn('An activity, date, or reminder mentioned in discussion is not itself a save request', policy)
+        self.assertIn('use the normal validated tools', policy)
+        self.reply('Help me think.', [response('A persistent conversation.')])
+        self.assertNotIn('QUICK CAPTURE MODE:', self.requests[-1]['input'][0]['content'])
+
     def test_policy_persists_in_final_summary(self):
         def tool(call):
             self.fail('No tool execution expected')

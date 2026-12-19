@@ -1,0 +1,103 @@
+/* Shared theme adapters for existing component surfaces. Palette values live in theme.css. */
+:root:is([data-appearance=dark],[data-theme]) :is(.sidebar,.chat-history) { background:var(--sidebar-surface); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .topbar { background:var(--toolbar-surface); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .breadcrumb strong { color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-box,.capture-box,.chat-layout,.quick-capture-panel,.agenda-box,.google-calendar,.routine-card,.settings-content,.screenshot-suggestion) { background:var(--surface); color:var(--ink); border-color:var(--line); box-shadow:var(--shadow-card); }
+:root:is([data-appearance=dark],[data-theme]) :is(h1,h2,h3,h4,.item-title,.chat-text,.notification-open strong,.conversation-link,.calendar-agenda-day h2,.routine-preview-link strong) { color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.page-subtitle,.section-heading p,.item-description,.item-meta,.field-hint,.chat-thread-header p,.chat-message-label,.chat-message-label time,.chat-welcome p,.conversation-link small,.capture-keyboard-hint,.chat-keyboard-hint,.calendar-toolbar small,.recurrence-status,.account-email,.breadcrumb,.focus-summary small) { color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.brand,.public-brand,.text-button,.nav-link.active) { color:var(--accent); }
+:root:is([data-appearance=dark],[data-theme]) :is(.nav-link,.icon-button,.notice-dismiss) { color:var(--icon); }
+:root:is([data-appearance=dark],[data-theme]) :is(.nav-link:hover:not(:disabled),.icon-button:hover:not(:disabled),.notice-dismiss:hover:not(:disabled),.conversation-link:hover:not(:disabled),.item-row:hover) { background:var(--interaction-hover); }
+:root:is([data-appearance=dark],[data-theme]) :is(.nav-link.active,.conversation-link.selected,.filter-tabs .selected,.calendar-view-tabs button[aria-selected=true],.settings-nav [aria-current=page]) { background:var(--interaction-selected); color:var(--ink); border-color:var(--selected-border); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-count,.nav-count,.section-tag,.section-icon,.capture-icon) { background:var(--surface-inset); color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) .tone-green .section-icon { background:var(--interaction-selected); color:var(--accent); }
+:root:is([data-appearance=dark],[data-theme]) .tone-sand .section-icon { background:var(--tone-horizon-surface); color:var(--tone-horizon-icon); }
+:root:is([data-appearance=dark],[data-theme]) .tone-blue .section-icon { background:var(--tone-inbox-surface); color:var(--tone-inbox-icon); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-heading,.section-footer,.quick-capture-panel-header,.capture-footer,.item-row + .item-row,.source-capture,.editor-schedule,.review-row,.screenshot-details,.workspace-status) { border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-footer,.capture-heading,.source-capture,.calendar-view-tabs,.filter-tabs,.agenda-navigation,.calendar-status) { background:var(--surface-inset); color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(input,textarea,select) { background:var(--input-surface); color:var(--ink); border-color:var(--control-border); accent-color:var(--accent-fill); }
+:root:is([data-appearance=dark],[data-theme]) :is(input,textarea)::placeholder { color:var(--secondary-ink); opacity:1; }
+:root:is([data-appearance=dark],[data-theme]) :is(.editor-fields input,.editor-fields select,.editor-fields textarea,.settings-content input,.settings-content select,.google-calendar input,.google-calendar select,.chat-composer textarea,.capture-options input,.capture-options select) { background:var(--input-surface); color:var(--ink); border-color:var(--control-border); }
+:root:is([data-appearance=dark],[data-theme]) .button.primary { background:var(--accent-fill); color:var(--on-accent); }
+:root:is([data-appearance=dark],[data-theme]) .button.primary:hover:not(:disabled) { background:var(--accent-pressed); color:var(--on-accent); }
+:root:is([data-appearance=dark],[data-theme]) .button.secondary { background:var(--surface-raised); color:var(--ink); border-color:var(--control-border); }
+:root:is([data-appearance=dark],[data-theme]) .button.secondary:hover:not(:disabled) { background:var(--interaction-hover); border-color:var(--accent); }
+:root:is([data-appearance=dark],[data-theme]) .text-button:hover { color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.danger,.inline-error) { color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) .button.destructive { background:var(--danger-surface); color:var(--danger); border-color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) .task-check { background:var(--surface-inset); border-color:var(--control-border); color:var(--accent); }
+:root:is([data-appearance=dark],[data-theme]) .task-check.checked { background:var(--accent-fill); color:var(--on-accent); border-color:var(--accent-fill); }
+:root:is([data-appearance=dark],[data-theme]) :is(.item-dialog,.confirmation-dialog,.notification-panel,.auth-panel,.assistant-panel) { background:var(--surface-raised); color:var(--ink); border-color:var(--line); box-shadow:var(--shadow-overlay); }
+:root:is([data-appearance=dark],[data-theme]) :is(.dialog-header,.item-editor-actions,.assistant-heading,.chat-thread-header,.assistant-return,.chat-composer,.notification-panel > header) { background:var(--surface-raised); color:var(--ink); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) :is(.item-dialog,.confirmation-dialog,.assistant-surface)::backdrop { background:var(--overlay); }
+:root:is([data-appearance=dark],[data-theme]) .assistant-panel .chat-thread { background:var(--surface-inset); }
+:root:is([data-appearance=dark],[data-theme]) .chat-message { background:var(--surface); color:var(--ink); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .chat-user { background:var(--surface-raised); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.chat-interaction,.chat-action,.chat-clarification) { background:var(--surface-inset); color:var(--ink); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .chat-action { border-left-color:var(--accent-fill); }
+:root:is([data-appearance=dark],[data-theme]) .context-chip { background:var(--interaction-selected); color:var(--ink); border-color:var(--selected-border); }
+:root:is([data-appearance=dark],[data-theme]) .review-row[data-excluded] { background:var(--surface); }
+:root:is([data-appearance=dark],[data-theme]) :is(.chat-connection-error,.chat-outbox,.calendar-recovery,.screenshot-warning) { background:var(--warning-surface); color:var(--warning); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) :is(.error-banner,.chat-action[data-state=failed]) { background:var(--danger-surface); color:var(--danger); border-color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) .notification-panel .is-unread { border-left-color:var(--accent-fill); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-event { background:var(--surface-inset); border-color:var(--line); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-event:hover { background:var(--interaction-hover); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-event span,.calendar-event small,.date-deadlines p,.date-deadlines button,.timeline-legend,.hour-label,.deadline-marker,.deadline-marker small) { color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.hour-track,.calendar-week-day,.calendar-week-hour,.calendar-week-grid) { background:var(--surface); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-week-heading,.calendar-week-all-day,.calendar-week-time-gutter,.calendar-week-day-end) { background:var(--surface-inset); color:var(--secondary-ink); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-week-heading.is-today { background:var(--interaction-selected); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-week-event,.google-event-marker,.google-all-day) { background:var(--calendar-event-surface); color:var(--calendar-event-ink); border-color:var(--calendar-event-border); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-week-event strong,.calendar-week-event span,.google-event-marker strong,.google-event-marker small) { color:var(--calendar-event-ink); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-week-event:hover { background:var(--calendar-event-hover); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-week-all-day button { background:var(--interaction-selected); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-week-now-label,.calendar-week-dst) { background:var(--warning-surface); color:var(--warning); }
+:root:is([data-appearance=dark],[data-theme]) .screenshot-picker { background:var(--surface-inset); border-color:var(--control-border); }
+:root:is([data-appearance=dark],[data-theme]) .auth-screen { background:var(--canvas); }
+:root:is([data-appearance=dark],[data-theme]) .public-page { background:var(--public-canvas); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.public-intro,.public-description,.public-note,.public-features p,.public-calendar p,.public-legal p) { color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.paper-front,.public-orbit) { background:var(--surface-raised); }
+:root:is([data-appearance=dark],[data-theme]) :is(.paper-back,.public-calendar) { background:var(--interaction-selected); }
+:root:is([data-appearance=dark],[data-theme]) .settings-notifications .notification-panel { background:var(--surface-inset); box-shadow:none; }
+
+/* State colors stay local to the control; SVG strokes inherit currentColor. */
+:root:is([data-appearance=dark],[data-theme]) .settings-nav .button.secondary { border-color:transparent; background:transparent; color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) .settings-nav .button.secondary:hover:not(:disabled) { background:var(--interaction-hover); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) .settings-nav .button[aria-current=page] { background:var(--interaction-selected); color:var(--ink); box-shadow:inset 3px 0 var(--accent); }
+:root:is([data-appearance=dark],[data-theme]) .button.secondary { border-color:var(--line); background:var(--surface-raised); }
+:root:is([data-appearance=dark],[data-theme]) .button.secondary:hover:not(:disabled) { border-color:var(--border-hover); }
+:root:is([data-appearance=dark],[data-theme]) :is(.icon-button,.notice-dismiss,.item-open):hover:not(:disabled) { color:var(--icon-hover); background:var(--interaction-hover); border-color:var(--border-hover); }
+:root:is([data-appearance=dark],[data-theme]) .item-open { color:var(--icon); opacity:1; }
+:root:is([data-appearance=dark],[data-theme]) .note-mark { color:var(--icon-muted); }
+:root:is([data-appearance=dark],[data-theme]) :is(.danger,.text-button.danger) { color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) .text-button.danger:hover:not(:disabled) { background:var(--danger-surface); color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) .task-check:hover:not(:disabled) { border-color:var(--selected-border); background:var(--interaction-hover); }
+:root:is([data-appearance=dark],[data-theme]) .task-check.checked:hover:not(:disabled) { background:var(--accent-pressed); color:var(--on-accent); }
+:root:is([data-appearance=dark],[data-theme]) .section-box.tone-green { border-top-color:var(--tone-focus-border); }
+:root:is([data-appearance=dark],[data-theme]) .section-box.tone-sand { border-top-color:var(--tone-horizon-border); }
+:root:is([data-appearance=dark],[data-theme]) .section-box.tone-blue { border-top-color:var(--tone-inbox-border); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-heading,.section-footer,.item-row + .item-row,.inbox-section .item-row) { border-color:var(--divider); }
+:root:is([data-appearance=dark],[data-theme]) :is(.section-icon,.capture-icon) { color:var(--icon); }
+:root:is([data-appearance=dark],[data-theme]) :is(.chat-start-hint,.chat-thinking,.chat-composer-footer > span,.agenda-empty,.calendar-status small,.timeline-legend > span:last-child,.workspace-footnote,.empty-section,.editor-fields label,.capture-options label,.schedule-fields label) { color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.chat-reply-error,.form-validation-summary) { color:var(--danger); }
+:root:is([data-appearance=dark],[data-theme]) :is(.page-callout,.inbox-guidance,.reminder-form,.progress-summary) { background:var(--surface-inset); color:var(--secondary-ink); border-color:var(--line); }
+:root:is([data-appearance=dark],[data-theme]) .status-dot { background:var(--success); }
+:root:is([data-appearance=dark],[data-theme]) :is(.deadline-badge,.badge) { background:var(--surface-raised); color:var(--ink); }
+:root:is([data-appearance=dark],[data-theme]) .loading-layout > div { background:linear-gradient(100deg,var(--skeleton-base) 30%,var(--skeleton-highlight) 50%,var(--skeleton-base) 70%); background-size:200% 100%; }
+:root:is([data-appearance=dark],[data-theme]) :is(.timeline-scroll,.chat-messages,.chat-history) { scrollbar-color:var(--scroll-thumb) transparent; }
+:root:is([data-appearance=dark],[data-theme]) .google-all-day button { color:var(--calendar-event-ink); }
+:root:is([data-appearance=dark],[data-theme]) :is(.calendar-week-heading span,.calendar-week-all-day > small,.calendar-week-local-hour) { color:var(--secondary-ink); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-week-now-line, :root:is([data-appearance=dark],[data-theme]) .calendar-week-now-line::before { background:var(--calendar-now); }
+:root:is([data-appearance=dark],[data-theme]) .calendar-week-now-label { color:var(--calendar-now); background:var(--surface-inset); }
+:root:is([data-appearance=dark],[data-theme]) .notification-count { background:var(--accent-fill); color:var(--on-accent); }
+
+:root:is([data-appearance=dark],[data-theme]) .deadline-badge.overdue { background:var(--warning-surface); color:var(--warning); }
+
+:root:is([data-appearance=dark],[data-theme]) .button.primary:active:not(:disabled) { background:var(--accent-pressed); }
+:root:is([data-appearance=dark],[data-theme]) .chat-action[data-state=succeeded] { border-left-color:var(--success); }
+
+/* Optional appearances vary only type, color and corner treatment. */
+:root[data-theme] :is(.section-box,.capture-box,.chat-layout,.quick-capture-panel,.agenda-box,.google-calendar,.routine-card,.settings-content,.screenshot-suggestion,.auth-panel,.notification-panel,.confirmation-dialog) { border-radius:var(--radius-surface); }
+:root[data-theme] :is(.button,.icon-button,.nav-link,.calendar-event,.chat-message,.chat-interaction,.chat-action,.context-chip) { border-radius:var(--radius-control); }
+:root[data-theme] :is(.editor-fields,.google-calendar,.auth-panel,.chat-composer,.settings-content) :is(input,select,textarea) { border-radius:var(--radius-control); }
+
+:root[data-theme] :is(.public-hero h1,.public-calendar h2,.public-closing h2,.public-legal h1,.paper-label) { font-family:var(--font-display); }

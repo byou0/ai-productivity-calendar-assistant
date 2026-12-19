@@ -1,3 +1,4 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { useRef, useState } from 'react'
 import { ItemRow } from './ItemList'
 import Icon from './Icon'
@@ -5,6 +6,7 @@ import { archiveDeletionPrompt, deleteArchivedItems, selectedArchivedItems } fro
 import './ArchiveList.css'
 
 export default function ArchiveList({ items, onSelect, onRestore, onDelete, busyIds, query = '', hasArchivedItems = items.length > 0, onNavigate, onClearSearch }) {
+  const confirm = useConfirmation()
   const [type, setType] = useState('all')
   const [selection, setSelection] = useState({ scope: '', ids: new Set() })
   const [busy, setBusy] = useState(false)
@@ -25,7 +27,7 @@ export default function ArchiveList({ items, onSelect, onRestore, onDelete, busy
     if (running.current || !records.length) return
     running.current = true
     try {
-      if (!window.confirm(archiveDeletionPrompt(records))) return
+      if (!await confirm(archiveDeletionPrompt(records))) return
       setBusy(true); setResult(null)
       const outcomes = await deleteArchivedItems(records, onDelete)
       setSelected(new Set(outcomes.failed.map((item) => item.id)))

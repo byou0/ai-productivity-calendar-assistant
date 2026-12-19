@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { suggestionDraft, taskPayload } from '../frontend/src/utils/screenshotImport.js'
+process.env.TZ='America/New_York'
 const source={kind:'task',title:' Lab ',description:null,due_date:'2026-12-04',due_time:null,timezone:null,warnings:[]}
 const draft=suggestionDraft(source)
-assert.equal(draft.reviewed,false)
+assert.equal(draft.selected,true)
+assert.equal(draft.status,'draft')
+assert.equal('reviewed' in draft,false)
 assert.deepEqual(taskPayload(draft),{type:'task',title:'Lab',description:null,due_date:'2026-12-04'})
 assert.throws(()=>taskPayload({...draft,dueDate:'2026-02-30'}))
 assert.throws(()=>taskPayload({...draft,dueDate:'',dueTime:'13:00'}))

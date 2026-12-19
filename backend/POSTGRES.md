@@ -13,7 +13,7 @@ conversations, messages, tool traces, pending interactions, action journals and
 Undo requests. Temporary conversations and promotion retain the same IDs.
 Existing response envelopes and chat routes remain compatible. JWT identity is
 verified before access; every query is owner-scoped and forced RLS remains active.
-No new schema migration is required: the foundation already created these tables.
+Conversation and action tables are included in the owner-aware schema.
 
 Available tools: `find_items`, `get_item`, `get_capture`, `find_routines`,
 `get_routine`, `get_task_recurrence`, `list_reminders`, `get_reminder`,
@@ -72,11 +72,10 @@ Scheduling actions journal before/after parent, rule and mark state. Undo covers
 creation, edits, pause/resume, occurrence marks, recurrence changes, and reminder
 creation/edits when state still matches. Undo tombstones marks to preserve retry
 receipts. It refuses schedule removal if the new rule has any history, unrelated
-newer changes, and unsafe dependency reversal. Deleted reminders cannot yet be
+newer changes, and unsafe dependency reversal. Deleted reminders cannot be
 restored; deletion requires confirmation and has no Undo control. A grouped Undo
-that encounters a conflict rolls back entirely. Undoing several consecutive
-changes on the same parent may require a future revision-rebasing enhancement;
-no history is overwritten to force success.
+that encounters a conflict rolls back entirely. Undoing several consecutive changes on the same parent can encounter a revision
+conflict; no history is overwritten to force success.
 
 No new migration is needed: existing owner-aware tables, constraints, forced RLS
 and grants support these repositories. Existing migration files remain unchanged.
@@ -145,6 +144,18 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
 2. Prepare a new PostgreSQL database or an empty `app` schema. Existing SQLite
    data is not imported, changed, or deleted. No live Supabase connection is made
    by local tests unless explicitly configured; integration tests reject remote hosts.
+   Before applying migrations to a **new** environment, create the three dedicated
+   roles below as the database administrator. Do not recreate existing roles.
+   Set separate passwords securely using the database administration tool; never
+   commit them or grant role memberships. Creating the roles first lets migrations
+   0003 and 0005 install their execution-only maintenance grants atomically.
+
+   ```sql
+   CREATE ROLE dehaze_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
+   CREATE ROLE dehaze_chat_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 8;
+   CREATE ROLE dehaze_notification_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 8;
+   ```
+
 3. Supply a **separate migration administrator** URL as `MIGRATION_DATABASE_URL`,
    using a direct/session connection, not a transaction-pooling endpoint. Run:
 
@@ -164,15 +175,15 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
    presence remain significant. `.gitattributes` pins migration SQL to LF for
    future checkouts. A real content change still requires a new migration.
 
-4. Provision a dedicated runtime login. For example, as an administrator:
+4. After all migrations, finish the runtime grants as administrator:
 
    ```sql
-   CREATE ROLE dehaze_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
-   -- Set its password securely using your database administration tool.
    GRANT USAGE ON SCHEMA app TO dehaze_api;
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO dehaze_api;
    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO dehaze_api;
    REVOKE INSERT, UPDATE, DELETE ON app.schema_migrations FROM dehaze_api;
+   REVOKE DELETE ON app.user_preferences FROM dehaze_api;
+   GRANT EXECUTE ON FUNCTION app.current_owner() TO dehaze_api;
    ```
 
    Set `DATABASE_URL` to this login, **not** the Supabase `postgres` login or a
@@ -198,7 +209,7 @@ automated Google/OpenAI calls are mocked even in real PostgreSQL tests.
 
    The frontend Supabase session controller now supplies `Authorization: Bearer`
    automatically to the existing API transport. Configure public variables as
-   described in [frontend setup](../frontend/README.md#supabase-authentication-and-postgresql-mode).
+   described in [frontend setup](../frontend/README.md#routes-and-authentication).
    Do not put database URLs or server secrets into Vite variables. Remote database URLs must explicitly specify TLS
    (`sslmode=require` at minimum; prefer certificate verification where available).
 
@@ -244,89 +255,15 @@ Dates/instants use PostgreSQL DATE/TIMESTAMPTZ; structured future state uses JSO
 The repository serializes dates to the existing ISO wire representation. Future
 repositories must adapt explicitly to these types; no legacy SQL translation is
 performed. The former local `notification_workspace` singleton is not migrated.
-Polymorphic notification source references and action JSON targets still require
-owner-scoped service validation when those repositories are ported.
+Polymorphic notification source references and action JSON targets are validated
+by owner-scoped services in addition to database constraints.
 
 Keep IDs and ownership intact in any later explicit SQLite import. No existing
 records or Google credentials are automatically assigned to newly signed-in users.
 
-## Tests and current verification limit
+## Verification
 
-Portable tests are tracked under `backend/postgres/tests/`, using unittest:
-
-```sh
-python -m unittest discover -s backend/postgres/tests -v
-```
-
-JWT tests generate real RSA signatures and mock only JWKS retrieval. No paid
-OpenAI calls or Google requests are made. Without `TEST_POSTGRES_ADMIN_URL`, real
-database tests explicitly skip. They are **not mocks claiming PostgreSQL coverage**.
-
-To run them, start a disposable local PostgreSQL server and set
-`TEST_POSTGRES_ADMIN_URL` to its administrator connection URL. The fixture requires
-CREATEDB/CREATEROLE, creates a unique `dehaze_test_*` database and non-bypass role,
-runs migrations twice, exercises real JWT-authenticated HTTP requests, RLS,
-composite foreign keys, rollback, lifecycle and concurrent revision handling, then
-drops **only** those generated test resources. Never use a production database.
-
-`/health/live` identifies this limited mode; `/health/ready` checks database access.
-The PostgreSQL API does not start an embedded notification scheduler. After migration 0005, run the separate notification worker; see [NOTIFICATIONS.md](NOTIFICATIONS.md). Calendar, screenshot review and notifications use owner-scoped PostgreSQL repositories.
-
-### Safe verification against an existing development project
-
-Do **not** point `TEST_POSTGRES_ADMIN_URL` at hosted Supabase or remove the local
-guard from `test_postgres.py`. That fixture needs local CREATEDB/CREATEROLE access
-and creates/drops its own database and role. It is suitable for a native local
-PostgreSQL installation without Docker, or a local Docker PostgreSQL server.
-
-For an already migrated Supabase **development** project, configure the restricted
-`DATABASE_URL` and `SUPABASE_URL` in the root `.env`, then run from repository root:
-
-```sh
-python -m backend.postgres.verify_runtime --development
-```
-
-This separate checker uses only the runtime role. It does not run migrations,
-create/drop databases, roles or tables, truncate anything, alter permissions, or
-reset sequences. It checks migration checksums, role/grants, forced RLS, blocked
-zero-row writes to migration history, actual owner-scoped Items/Captures requests,
-cross-owner constraints, stale/concurrent revisions, rollback, and identity reset
-after commit/rollback on the same physical pooled connection.
-
-It creates two fresh UUID canary owners and their synthetic records, checks that
-those owners did not already exist, and deletes **only those exact created roots**
-in `finally`; foreign-key cascades clean their canary rows. No real Supabase Auth
-accounts are created. Sequences may advance normally; they are never reset.
-If cleanup fails, only the generated canary IDs are reported for manual cleanup.
-Never run this checker on production. The flag is explicit operator authorization
-of the configured development project, not automatic environment detection.
-
-HTTP verification generates real ES256 signatures and mocks signing-key retrieval
-only inside the checker. Production JWT verification is unchanged. Passing these
-checks proves the runtime repository/RLS behavior; it does **not** replace a final
-request using an actual Supabase-issued user access token and the live JWKS.
-The configured project's public JWKS should advertise ES256 or RS256. No
-service-role credentials or shared JWT secret are needed.
-
-Provider references: [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys),
-[psycopg prepared statements and poolers](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html).
-
-### Opt-in hosted-development workspace, Chat and Calendar tests
-
-With the authorized development runtime `DATABASE_URL` configured, run:
-
-```powershell
-$env:RUN_DEVELOPMENT_CHAT_TESTS = "1"
-python -m unittest backend.postgres.tests.test_development_chat -v
-```
-
-These tests use real PostgreSQL and the restricted runtime role, mock Google/OpenAI and
-JWT key retrieval, create unique canary owners, and delete only those generated
-owner roots. No migrations, schema changes, Google requests or paid model calls
-are made. Never run against production. A connection outage can prevent cleanup;
-retain the reported canary IDs for exact cleanup rather than deleting by title.
-The default discovery command skips this opt-in suite and local-admin fixtures.
-
+See [TESTING.md](TESTING.md) for regression commands and isolated database requirements.
 
 ### Temporary Quick Capture retention
 
@@ -372,10 +309,10 @@ that connection or `MIGRATION_DATABASE_URL`. Missing/invalid maintenance credent
 log a safe disabled message and leave API expiration enforcement operational.
 Keep migration credentials out of deployed runtime environments.
 
-Each managed API process can run a 60-second wake-up using its separate bounded
-maintenance pool; database row locks coordinate processes. No separate OS process
-is required. A separately isolated worker is an optional deployment hardening
-choice if maintenance credentials must not reside in API-process memory. `CHAT_CLEANUP_ENABLED=0` disables the wake-up (not request
+The generic development app can run a 60-second cleanup wake-up with a separate
+maintenance pool; database locks coordinate processes. The selected Railway
+entrypoint disables embedded scheduling: the separate combined background worker
+performs cleanup and notifications, keeping maintenance credentials out of web replicas. `CHAT_CLEANUP_ENABLED=0` disables the wake-up (not request
 expiration). A continuously running backend instance is required for timely
 cleanup on Railway/Render; suspended instances catch up after restart. No extra
 service is required. Active processing and uncertain external actions/Undo defer
@@ -409,8 +346,8 @@ one-time demo workspace import is complete. Future imports still require their
 own reviewed manifest, explicit destination UUID/hash confirmation, and exclusion
 acknowledgment; never rerun an already committed workspace import.
 
-The dry-run CLI supports the existing 0001?0003 schema without writes. All normal
-backend mutation paths reject imported conversations at the repository boundary;
+The dry-run CLI supports the existing 0001?0003 schema without writes. Editing, continuing and executing archived interactions are rejected at the
+repository boundary; owners may delete an entire imported conversation. All
 new conversations and workspace resources keep their existing behavior. Imported
 permanent messages remain readable, while expired temporary conversation history
 is excluded without removing the resources it created.
@@ -418,11 +355,7 @@ is excluded without removing the resources it created.
 
 ### Sanitized startup diagnostics
 
-Run FastAPI from the repository root using the backend virtual environment:
-
-```powershell
-.\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
-```
+The Railway entrypoint and worker report sanitized startup diagnostics.
 
 Startup errors report a static stage (`configuration`, `pool_open`,
 `runtime_validation`, or `cleanup_initialization`), an allowlisted diagnostic
@@ -440,3 +373,64 @@ changes and use the documented virtual environment.
 ## PostgreSQL notifications
 
 Migration 0005 and the dedicated `backend.notification_worker` restore rules, persistent inbox/dismissal, browser receipts and confirmed reminder choices. The execution-only `NOTIFICATION_MAINTENANCE_DATABASE_URL` is separate from API and chat-cleanup credentials; ordinary requests cannot invoke global dispatch. See [NOTIFICATIONS.md](NOTIFICATIONS.md) for provisioning, worker configuration and verification.
+
+## Daily Brief cache (migration 0006)
+
+Migration `0006_daily_briefs.sql` is applied, as confirmed by the project operator.
+The additive cache is owner-scoped and forced-RLS; dehaze_api has ordinary cache
+CRUD without global maintenance privileges. Startup checks migration integrity.
+Never edit already-applied migrations.
+
+The brief stores at most one current payload per user/timezone/Calendar preference.
+Short row locks claim a 90-second lease; AI calls run outside transactions with an
+18-second timeout, no tools and no retries. Automatic generation occurs once per
+local day; source changes use a current deterministic fallback marked stale until
+manual refresh. Refresh has a 60-second cooldown, and failures are cached as
+deterministic results. Restarted workers share this persistent cache. SQLite adds
+its equivalent cache table using the existing additive initialization convention.
+
+OPENAI_API_KEY is backend-only. Optional DAILY_BRIEF_MODEL defaults to OPENAI_MODEL.
+Calendar inclusion is an explicit account-scoped browser preference; it reads only
+the selected authorized Calendar, with bounded source records and no event writes.
+See [the frontend guide](../frontend/README.md) for interface behavior and
+[TESTING.md](TESTING.md) for verification.
+
+## User preferences (migration 0007)
+
+`0007_user_preferences.sql` adds one JSONB preference row per application owner,
+with an optimistic revision, forced RLS, and explicit owner predicates. The API
+role receives SELECT/INSERT/UPDATE only on this new table; no maintenance or
+migration privileges are introduced. Values are validated by `backend.preferences`.
+Normal defaults do not require inserting a row. Existing data is not rewritten.
+
+Apply using the existing explicit migration runner with MIGRATION_DATABASE_URL
+before deploying this backend. Startup checks require the new migration; startup
+never applies it. This implementation does not apply 0007 to any hosted database.
+
+GET/PUT `/settings` require verified JWT identity; clients cannot supply owner IDs.
+PUT includes expected_revision and returns 409 on stale writes. An authenticated
+request dependency loads the owner's settings and resets the context on completion.
+Google OAuth browser redirects/callbacks retain their existing independent ownership
+and ticket/state checks and do not require this JWT preference dependency.
+
+The upcoming-window preference overrides the legacy deployment default once saved.
+Automatic placement is computed on reads, including recurring-task projections;
+manual overrides, flexible deadlines, Inbox triage and undated bases are preserved.
+Manual new-task defaults and AI proposal normalization use the same saved preference.
+A manual default is bound as an explicit user preference before proposal review;
+changing preferences later cannot reinterpret that approved destination. Response
+detail is an enum added to model context, never an action authorization control.
+
+Tone, reminder defaults and manual-event duration are validated fields in the same
+JSON preference object. They require no migration beyond 0007. Omitted reminder
+timing uses the owner's defaults; partial rule updates preserve existing timing.
+Default suggestions remain disabled until explicitly enabled. Tone instructions
+are fixed enum values and cannot override authorization or action approvals.
+
+SQLite retains one local workspace and uses an additive user_preferences table.
+This is local-development persistence, not multi-user SQLite authentication.
+The disposable PostgreSQL preference integration test runs only with a LOCAL
+TEST_POSTGRES_ADMIN_URL; it must not target Supabase or another persistent database.
+No additional credentials or service roles are needed.
+
+Optional appearance values `editorial`, `precision` and `ambient` use the same revision-checked preferences JSON and require no additional migration. Deploy the matching backend validation before enabling these frontend options.

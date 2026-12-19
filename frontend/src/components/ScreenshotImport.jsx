@@ -6,6 +6,7 @@ import { screenshotSession } from '../utils/screenshotSession'
 import { screenshotFileIssue } from '../utils/screenshotFile'
 import RecurrenceFields from './RecurrenceFields'
 import ResponseBlocks from './ResponseBlocks'
+import ConfirmationDialog from './ConfirmationDialog'
 import CalendarEventEditor from './CalendarEventEditor'
 import './ScreenshotImport.css'
 
@@ -24,11 +25,13 @@ function readImage(file) {
   })
 }
 
-export default function ScreenshotImport({ onDataChanged, onEditResource }) {
+export default function ScreenshotImport({ onDataChanged, onEditResource, onAsk }) {
   const pickerId = useId()
   const [session] = useState(() => screenshotSession())
   const [rows, setRows] = useState(() => restore(session))
   const rowsRef = useRef(rows)
+  const [replacement, setReplacement] = useState(null)
+  const replacementResolve = useRef(null)
   const [file, setFile] = useState(null)
   const [context, setContext] = useState('')
   const [preview, setPreview] = useState('')
@@ -92,11 +95,20 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
     if (!next) return
     event.preventDefault(); chooseFile(next)
   }
+  function confirmReplacement(message) {
+    if (replacementResolve.current) return Promise.resolve(false)
+    return new Promise((resolve) => { replacementResolve.current = resolve; setReplacement(message) })
+  }
+  function resolveReplacement(accepted) {
+    const resolve = replacementResolve.current
+    replacementResolve.current = null; setReplacement(null); resolve?.(accepted)
+  }
+  useEffect(() => () => { replacementResolve.current?.(false) }, [])
   async function extract(e) {
     e.preventDefault()
     if (lock.current || !file) return
     if (rowsRef.current.some((row) => row.pending)) { setError('Resolve unfinished saves before reading another screenshot.'); return }
-    if (rowsRef.current.some((row) => row.status === 'draft') && !window.confirm('Replace the unsaved suggestions with a new extraction?')) return
+    if (rowsRef.current.some((row) => row.status === 'draft') && !await confirmReplacement('Replace the unsaved suggestions with a new extraction? Previously created records will remain saved.')) return
     lock.current = true; setBusy(true); setError('')
     const abort = new AbortController(); controller.current = abort
     const timeout = setTimeout(() => abort.abort(), 75000)
@@ -211,9 +223,9 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
       : row.status === 'skipped' ? { ...releaseDraft(row), selected: false } : row))
     rememberBatch(null)
   }
-  function startNewImport() {
+  async function startNewImport() {
     if (busy || saving !== null || pendingReview || uncertainReply || unfinishedResults || batchState?.result?.status === 'processing') return
-    if (rowsRef.current.length && !window.confirm('Start a new import? Unsaved suggestions and this review will be replaced. Items already created stay in your workspace and Calendar.')) return
+    if (rowsRef.current.length && !await confirmReplacement('Unsaved suggestions and this review will be replaced. Items already created stay in your workspace and Calendar.')) return
     store([]); rememberBatch(null); setFile(null); setPreview(''); setWarnings([]); setExtracted(false); setError(''); setExpanded(null)
     if (filePicker.current) { filePicker.current.value=''; filePicker.current.focus() }
   }
@@ -248,7 +260,7 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
   }
   const legacyRow = rows.find((row) => row.id === legacyEditor)
   return <section className="screenshot-import" aria-label="Screenshot import" aria-busy={busy} onPaste={receiveImage} onDrop={receiveImage} onDragOver={(event) => event.preventDefault()}>
-    <h3>Import a screenshot</h3>
+    <h3>Import a screenshot</h3>{replacement && <ConfirmationDialog title="Replace this import?" message={replacement} confirmLabel="Start new import" onResolve={resolveReplacement} />}
     <p>Read a schedule, assignment list, or event flyer. Select and review items together before saving.</p>
     <form onSubmit={extract} className="editor-fields">
       <fieldset className="plain-fieldset editor-fields" disabled={busy || saving !== null || frozen}>
@@ -259,10 +271,12 @@ export default function ScreenshotImport({ onDataChanged, onEditResource }) {
       </fieldset>
     </form>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {preview && <details><summary>View source screenshot</summary><img className="screenshot-preview" src={preview} alt="Screenshot selected for extraction" width="600" height="400" /></details>}
+    {preview ? <details><summary>View source screenshot</summary><img className="screenshot-preview" src={preview} alt="Screenshot selected for extraction" width="600" height="400" /></details> : rows.length > 0 && <p className="field-hint">Restored suggestions retain their source excerpts. The original image is not stored across reloads; reselect it to inspect the image. Extracting again requires replacing this review.</p>}
     {warnings.map((warning, i) => <p className="screenshot-warning" key={i}>{warning}</p>)}
     <p role="status">{busy ? 'Reading the image. Nothing is saved yet.' : savedCount ? `${savedCount} item${savedCount === 1 ? '' : 's'} created. Results are shown in the list.` : extracted && !rows.length ? 'No activities found. Try a clearer crop or add context.' : rows.length ? `${included.length} items selected. Nothing is created until you confirm.` : ''}</p>
     {rows.length > 0 && <>
+      {onAsk && <button type="button" className="button secondary" disabled={busy || saving !== null || !displayedRows.some((row) => row.selected && row.status === 'draft')} onClick={() => onAsk({ context: [{ kind: 'screenshot', label: 'Selected screenshot suggestions' }] })}>Ask AI about selected suggestions</button>}
+      {onAsk && <p className="field-hint">Attaches up to 3,000 characters of selected draft text, not the image or approval. Return here to edit and confirm the import.</p>}
       <div className="screenshot-list-heading"><h4>Extracted items ({rows.length})</h4>
         {!frozen && <button type="button" className="text-button" disabled={busy || saving !== null} onClick={() => {
           const eligible = displayedRows.filter((row) => row.status === 'draft' && !row.pending && !draftIssue(row))

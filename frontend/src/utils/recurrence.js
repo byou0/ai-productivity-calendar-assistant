@@ -58,7 +58,7 @@ export async function reopenCompletedOccurrence(client, row) {
     await client.reopenTaskOccurrence(id, target.mark_id, { expected_revision: revision, expected_marked_at: target.completed_at })
   } catch (failure) {
     if (failure.status === 404 && failure.detail === 'Not Found') {
-      throw new Error('The running backend does not support reopening occurrences yet. Restart or update the backend, then refresh this page.', { cause: failure })
+      throw new Error('This server cannot reopen recurring occurrences. Restart or update the backend, then refresh this page.', { cause: failure })
     }
     throw failure
   }

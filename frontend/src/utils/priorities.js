@@ -7,10 +7,10 @@ export function taskViewOptions(hash = '') {
     sort: ['priority', 'deadline'].includes(query.get('sort')) ? query.get('sort') : 'default' }
 }
 
-export function withTaskOptions(hash, { priority = 'all', sort = 'default' }) {
+export function withTaskOptions(hash, { priority = 'all', sort = 'default' }, preserveDefaultSort = false) {
   const query = new URLSearchParams()
   if (priority !== 'all') query.set('priority', priority)
-  if (sort !== 'default') query.set('sort', sort)
+  if (sort !== 'default' || preserveDefaultSort) query.set('sort', sort)
   return hash.split('?')[0] + (query.size ? `?${query}` : '')
 }
 

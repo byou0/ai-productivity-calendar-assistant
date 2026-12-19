@@ -1,3 +1,4 @@
+import { newReminderTiming } from '../settings/state.js'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import ReminderChoice from './ReminderChoice'
@@ -5,7 +6,7 @@ import { browserSupport } from '../utils/notifications'
 
 export default function SourceReminderSettings({ kind, id, revision, calendarId = null, sourceTimezone, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', dateOnly = true, embedded = false }) {
   const [rule, setRule] = useState(null)
-  const [timing, setTiming] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone })
+  const [timing, setTiming] = useState(() => newReminderTiming(timezone))
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

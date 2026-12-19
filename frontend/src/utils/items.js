@@ -1,4 +1,6 @@
-import { localDateKey } from './dates.js'
+import { organizationZone } from '../settings/state.js'
+import { dateInZone } from './dailyBrief.js'
+const organizationDate = (value) => dateInZone(value, organizationZone())
 
 // Match the backend's newest-created-first order. Editing/reopening does not
 // promote an existing item, including when it returns from Archive.
@@ -69,16 +71,16 @@ export function organizationDraft(item, type = item.type) {
 // Compare dates in the user's local calendar; approximate windows stay windows.
 export function deadlineState(item, now = new Date()) {
   if (item.completed_at || item.type !== 'task') return null
-  const date = item.due_date || (item.due_at ? localDateKey(new Date(item.due_at)) : null)
+  const date = item.due_date || (item.due_at ? organizationDate(new Date(item.due_at)) : null)
   if (!date) return null
-  const today = localDateKey(now)
+  const today = organizationDate(now)
   return date < today || item.due_at && new Date(item.due_at) < now ? 'Overdue' : date === today ? 'Today' : null
 }
 
 export function sortFocus(items, now = new Date(), retainedCompletions = {}) {
-  const today = localDateKey(now)
+  const today = organizationDate(now)
   const key = (item) => {
-    const date = item.due_date || (item.due_at ? localDateKey(new Date(item.due_at)) : null)
+    const date = item.due_date || (item.due_at ? organizationDate(new Date(item.due_at)) : null)
     const overdue = date && (date < today || item.due_at && new Date(item.due_at) < now)
     // Retained completions keep their place until navigation, including previews.
     return [item.completed_at && !retainedCompletions[item.id] ? 4 : !date ? 3 : overdue ? 0 : date === today ? 1 : 2,

@@ -1,3 +1,6 @@
+import { newReminderTiming } from '../settings/state.js'
+import { useConfirmation } from '../utils/confirmAction'
+import { wrapModalFocus, revealInvalidField } from '../utils/focus'
 import { features } from '../auth/config.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -14,7 +17,8 @@ import './RoutinesPage.css'
 import { organizationDraft } from '../utils/items'
 import { expectedPlacement, scheduleErrors, manualCreateBody } from '../utils/itemEditor'
 
-export default function ItemEditor({ item, initialType, onClose, onSave, onCreate, onRecurrenceSaved, onDelete }) {
+export default function ItemEditor({ item, initialType, onClose, onSave, onCreate, onRecurrenceSaved, onDelete, onAsk, onCapture }) {
+  const confirm = useConfirmation()
   const formId = useId()
   const creating = item.id == null
   const dialog = useRef(null)
@@ -25,7 +29,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
   const initial = initialType ? organizationDraft(item, initialType) : item
   const [type, setType] = useState(initial.type)
   const [priority, setPriority] = useState(item.priority || 'normal')
-  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+  const [notification, setNotification] = useState(newReminderTiming)
   const [section, setSection] = useState(item.section_mode === 'automatic' && !initialType ? item.stored_section || initial.section : initial.section)
   const [sectionTouched, setSectionTouched] = useState(initial.section !== item.section)
   const [sectionMode, setSectionMode] = useState(initial.section !== item.section ? 'manual' : item.section_mode || (creating ? 'automatic' : 'manual'))
@@ -77,9 +81,9 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
     return () => controller.abort()
   }, [item.capture_id])
 
-  function close() {
+  async function close() {
     if (busy || submitting.current) return
-    if (formRef.current?.dataset.dirty && !window.confirm('Close without saving your item changes?')) return
+    if (formRef.current?.dataset.dirty && !await confirm('Close without saving your item changes?')) return
     onClose()
   }
 
@@ -99,7 +103,7 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
     if (!title.trim() || Object.keys(issues).length || invalid) {
       setError(!title.trim() ? 'Enter a title.' : Object.values(issues)[0] || invalid.validationMessage)
       const target = !title.trim() ? formRef.current.querySelector('textarea') : invalid || document.getElementById(`due-${Object.keys(issues)[0]}`)
-      target?.focus()
+      revealInvalidField(target)
       return
     }
     submitting.current = true; setBusy(true); setError('')
@@ -134,14 +138,14 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
       onClose()
     } catch (error) {
       setError(error.message)
-      if (recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) formRef.current.querySelector('.weekday-options input')?.focus()
+      if (recurrence?.frequency === 'weekdays' && !recurrence.weekdays.length) revealInvalidField(formRef.current.querySelector('.weekday-options input'))
     }
     finally { submitting.current = false; setBusy(false) }
   }
 
   async function remove() {
     if (submitting.current) return
-    if (!window.confirm(`Permanently delete "${item.title}"? This cannot be undone. Its reminders and any recurrence history will also be deleted. Original capture text will be kept.`)) return
+    if (!await confirm(`Permanently delete "${item.title}"? This cannot be undone. Its reminders and any recurrence history will also be deleted. Original capture text will be kept.`)) return
     submitting.current = true; setBusy(true); setError('')
     try { await onDelete(item.id); onClose() }
     catch (error) { setError(error.message) }
@@ -151,9 +155,10 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
   const expected = expectedPlacement({ section, type, mode: sectionMode, schedule, recurrence, item, policy })
   const fieldErrors = submitted && !recurrence && !item.recurrence?.schedule ? scheduleErrors(schedule) : {}
   return <dialog className="item-dialog item-editor-dialog" ref={dialog} aria-labelledby="item-detail-title" onKeyDown={(event) => {
+    wrapModalFocus(event, dialog.current)
     if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close() }
   }}>
-    <header className="dialog-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="item-detail-title">{creating ? 'Create Task' : 'Item details'}</h2></div><button className="icon-button" onClick={close} disabled={busy} aria-label={creating ? 'Close Create Task' : 'Close item details'}><Icon name="close" /></button></header>
+    <header className="dialog-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="item-detail-title">{creating ? type === 'note' ? 'Create note' : 'Create Task' : 'Item details'}</h2></div><button className="icon-button" onClick={close} disabled={busy} aria-label={creating ? 'Close Create Task' : 'Close item details'}><Icon name="close" /></button></header>
     <div className="dialog-content">
       {item.section === 'inbox' && <div className="inbox-guidance"><Icon name="inbox" /><p>{initialType ? 'Review the suggested destination below. Nothing changes until you save.' : 'A thought can become a task, or a note worth keeping. You decide where it goes next.'}</p></div>}
       <form id={formId} ref={formRef} noValidate onSubmit={save} onChange={() => { formRef.current.dataset.dirty = 'true'; setError('') }}>
@@ -181,9 +186,9 @@ export default function ItemEditor({ item, initialType, onClose, onSave, onCreat
           {error && <p role="alert" className="inline-error">{error}</p>}
         </fieldset>
       </form>
-      {!creating && <><ReminderList item={item} />{!features.notifications && <p className="field-hint">Reminders are saved; notification delivery is not enabled in PostgreSQL mode yet.</p>}</>}
+      {!creating && <><ReminderList item={item} />{!features.notifications && <p className="field-hint">Reminder notes are saved. Scheduled app alerts are disabled in this interface.</p>}</>}
       {item.capture_id && <details className="source-capture"><summary>Original capture</summary>{sourceError ? <p className="inline-error" role="alert">{sourceError}</p> : <p>{source === null ? 'Loading original thought…' : source}</p>}</details>}
     </div>
-    <footer className="form-actions item-editor-actions"><button className="button secondary" type="button" disabled={busy} onClick={close}>Cancel</button><button className="button primary" type="submit" form={formId} disabled={busy || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? 'Create task' : 'Save changes'}<Icon name="check" size={15} /></button></footer>
+    <footer className="form-actions item-editor-actions">{onCapture && <button className="button secondary" type="button" disabled={busy} onClick={onCapture}>Quick Capture</button>}{!creating && onAsk && <button className="button secondary" type="button" disabled={busy} onClick={async () => { if (formRef.current?.dataset.dirty && !await confirm('Close without saving before discussing the saved item?')) return; onClose(); onAsk(item) }}>Ask AI</button>}<button className="button secondary" type="button" disabled={busy} onClick={close}>Cancel</button><button className="button primary" type="submit" form={formId} disabled={busy || type === 'note' && section === 'cleared'}>{busy ? 'Saving…' : creating ? type === 'note' ? 'Create note' : 'Create task' : 'Save changes'}<Icon name="check" size={15} /></button></footer>
   </dialog>
 }
