@@ -1,128 +1,22 @@
 # Deployment runbook
 
-**Current choice: Vercel frontend, Railway FastAPI plus a combined persistent
-notification/cleanup worker, existing Supabase.** Follow [RAILWAY.md](RAILWAY.md)
-for the exact commands, per-service secrets, supported Railway IaC and smoke
-checks. Select `frontend` as the Vercel project root. The experimental multi-service
-configuration below is retained as an alternative and is not the active plan.
-
-## Experimental Vercel multi-service alternative
-
-The repository-root `vercel.json` prepares a single Vercel project with public
-`backend` (FastAPI under `/api`) and `frontend` (Vite for other paths). Select the
-**repository root**, not `frontend`, in this mode. This supersedes the
-frontend-only instructions below when using services. The nested
-`frontend/vercel.json` remains for the separate frontend-only deployment option;
-root services configuration explicitly declares each service's build settings.
-
-The frontend service build sets `VITE_API_URL=/api`. Browser requests go to
-public ingress on the same origin. There are **no runtime service bindings**:
-this frontend is static React, and the API has no calls into another declared
-service. Binding URLs are server-runtime values and must not be baked into a
-Vite bundle. A private API would require an actual server-side frontend/proxy;
-that architectural change is not included here. Do not manually configure a
-binding URL or expose backend secrets using `VITE_` variables.
-
-Vercel preserves the request prefix. `backend/vercel_app.py` exports the existing
-PostgreSQL application with `/api` ASGI root-path handling, preserves redirects
-and generated URLs, and keeps existing `backend.*` imports working from the
-backend service root. It does not initialize SQLite. Python is pinned to 3.12,
-with the tested Linux requirements installed explicitly. `.vercelignore` excludes
-local databases, credentials and private test artifacts from upload.
-
-Set `APP_ENV=production`, restricted `DATABASE_URL`, `SUPABASE_URL`, existing JWT
-verification settings, and backend integration secrets per the inventory below.
-Set the public Supabase frontend variables as before. Set `CHAT_CLEANUP_ENABLED=0`
-for the API (the Vercel entrypoint enforces this); do not put maintenance or
-migration credentials in the API runtime. Continuous notification processing and
-global chat cleanup need a separately operated worker/maintenance process; they
-are not additional routed HTTP services in this configuration. Request-time
-expiration still works. Do not assume an in-process scheduler survives function
-suspension. No worker or new infrastructure is provisioned here.
-
-For `https://YOUR_DOMAIN`, Supabase Auth redirects to that origin and Calendar
-OAuth must use `https://YOUR_DOMAIN/api/calendar/oauth/callback`. Keep the existing
-encryption key to read stored Google credentials. Update the allowed frontend
-origin/return URL consistently; keep credentials and callback settings out of the
-frontend bundle. Provisioning Google client configuration on a function filesystem
-still needs an operator-managed secret mechanism; do not upload local secrets.
-
-Local combined testing uses `vercel dev --local` from the repository root with
-a current Services-capable CLI. The CLI is not installed by this preparation.
-Before hosted acceptance, verify the service bundle includes all `backend.*`
-modules, lifespan startup, `/api/health/ready`, authenticated CRUD, Google callback,
-and the provider's function duration/connection limits for full Chat/OCR turns.
-Keep PostgreSQL pool sizes small per function instance. No hosted build or actual
-Services routing is claimed verified by local ASGI tests.
-
-References: [Services](https://vercel.com/docs/services),
-[routing](https://vercel.com/docs/services/routing),
-[bindings](https://vercel.com/docs/services/service-bindings).
-
-### Validation and remaining hosted checks
-
-The current published Vercel JSON schema accepts this configuration, including
-the backend-scoped `functions.vercel_app.py.maxDuration=300`. Services are
-documented as beta on all plans; this is platform/schema support, not proof of
-availability or a successful build in a particular account. There is currently
-no linked `.vercel/project.json` or installed Vercel CLI in this workspace.
-Use a current Services-capable CLI for `vercel dev --local`, and verify the
-hosted project has Fluid compute enabled before deployment. No project settings
-have been inspected or modified through an authenticated Vercel control plane.
-
-The 300-second function limit is within the documented Fluid compute Hobby
-maximum. Chat's model loop budgets 120 seconds, with each model call limited to
-45 seconds and no SDK retries; persistence and external tool calls add time.
-The platform can terminate the request without running the application's normal
-failure handler. Treat a gateway timeout as an uncertain result: reload persisted
-action outcomes and use existing idempotent retry controls. Do not replay a fresh
-creation blindly. Hosted maximum-size and longest-turn smoke tests remain needed.
-
-Google OAuth is prefix-aware end to end: the configured callback, encrypted start
-ticket URL, browser POST, secure callback-cookie path and cookie deletion all use
-`/api/calendar/oauth/...`. Existing unprefixed local/separate-host flows remain
-supported. Register the **exact** production callback in Google Cloud and in the
-server-side web-client configuration's `redirect_uris`. No Google settings were
-changed or real authorization exchange performed during offline tests. The
-server-side client configuration needs secure provisioning through
-`GOOGLE_OAUTH_CLIENT_JSON` or a secret file; `.vercelignore` intentionally excludes
-local credential files.
-
-The selected Railway worker command is `python -m backend.background_worker`,
-which runs notification scans and global cleanup with separate role-specific
-pools. The original notification-only command remains available for deployments
-that deliberately separate workers, but must not run beside the combined worker.
-Do not enable maintenance loops on Vercel or
-attach maintenance credentials to request-serving functions. Without that runner,
-24-hour expiration is still enforced on requests, but physical cleanup does not
-run. No additional worker infrastructure is provisioned by `vercel.json`.
-
-OCR currently accepts files up to 5 MiB, while Vercel Functions' default request
-limit is 4.5 MB including multipart overhead. Such larger uploads will receive
-413 before FastAPI can validate them. Until the upload limit is aligned or an
-appropriate platform large-body option is explicitly selected, use smaller
-images and do not promise the full existing upload allowance on Vercel.
-
-Limits: [function duration and payload limits](https://vercel.com/docs/functions/limitations).
-
-## Separate-host alternative
-
-The alternative topology is Vercel for React/Vite, one Railway/Render FastAPI web
-service, one notification worker, and Supabase PostgreSQL/Auth. Nothing in these
-files provisions or deploys hosted services automatically. The root README remains
-the class project specification.
+Production uses Vercel for React/Vite, Railway for FastAPI and the combined
+background worker, and Supabase for PostgreSQL/Auth. See [RAILWAY.md](RAILWAY.md)
+for service commands, credentials and worker configuration. The Vercel project
+root is `frontend`; the repository-root multi-service configuration is not used.
 
 ## Services and build configuration
 
 | Service | Repository root/build | Start/output | Health |
 | --- | --- | --- | --- |
-| Vercel frontend | Set project root to `frontend`; `vercel.json` uses `npm ci` and `npm run build` | `dist` | Open frontend and verify authenticated loading |
+| Vercel frontend | Set project root to `frontend`; `vercel.json` uses `npm ci` and `npm run build:release` | `dist` | Open frontend and verify authenticated loading |
 | Railway/Render API | Repository-root Dockerfile, Python 3.12, non-root UID 10001 | Image CMD: `uvicorn backend.railway_app:app --host 0.0.0.0 --port $PORT` | `/health/ready`; `/health/live` for process liveness |
 | Combined worker | Same Dockerfile/image; separate worker service | Override start command with `python -m backend.background_worker` | Process supervisor, sanitized ready log and processing; no HTTP port |
 
 Use a Node version supported by the installed Vite version (22.12+ or a compatible
 newer LTS). Vite's development `/api` proxy is not a production proxy. The UI uses
-hash navigation, so its ordinary views do not require SPA path rewrites.
+hash navigation for workspace views; public paths such as `/privacy` use the
+SPA rewrite in `frontend/vercel.json`.
 
 The Dockerfile binds the provider's `PORT`, uses `exec` for signal handling and
 installs the exact Linux dependency snapshot in `requirements.production.txt`.
@@ -140,39 +34,12 @@ scheduled notifications.
 
 ## Environment inventory
 
-### Frontend-first Vercel setup
+### Vercel configuration
 
-1. Import the repository into Vercel and set **Root Directory** to `frontend`.
-   Select **Vite**, Node **22.x** (at least 22.12), install `npm ci`, build
-   `npm run build`, and output `dist`. The checked-in `frontend/vercel.json`
-   supplies these build commands. Git-based deployments only include pushed
-   files; local uncommitted preparation is not included automatically.
-2. Set the public variables below for Production and, if used, Preview.
-   `VITE_API_URL` must be the separately hosted FastAPI HTTPS base URL, with
-   no `/api` suffix unless that host explicitly serves the API under that path.
-   The current backend serves routes at its root. If the backend hostname is
-   not yet known, choose it before making a functional deployment; a reserved
-   future HTTPS hostname permits a frontend-only shell, not a working workspace.
-3. Vercel builds fail if the API URL is missing, relative or loopback, if Auth
-   is not public Supabase configuration, or if undocumented `VITE_` variables
-   are present. Do not add backend secrets to the frontend project. This check
-   uses Vercel's `VERCEL=1` system environment variable.
-4. Use hash URLs such as `/#chat` as implemented by the app. Hash fragments do
-   not reach Vercel, so no catch-all rewrite or API proxy is configured.
-5. After the frontend origin is assigned, set Supabase Auth **Site URL** and
-   **Redirect URLs** to that exact HTTPS origin. Registration sends
-   `emailRedirectTo=window.location.origin`; there is no separate Auth callback
-   path. Add local origins only for development, and explicit preview origins
-   only when testing them. Verify email templates and SMTP for registration.
-6. When FastAPI is deployed, allow this exact origin in
-   `CORS_ALLOWED_ORIGINS`, configure the existing Calendar frontend origin and
-   backend HTTPS callback, then redeploy the frontend if its API URL changed.
-
-Before FastAPI is available, Supabase login can work independently, but tasks,
-Chat, routines, OCR, notifications and Calendar cannot load or execute. The
-frontend reports API failures; it does not connect directly to PostgreSQL or
-provide an offline workspace. Browser notifications also require backend
-delivery plus a running worker. No hosted settings are changed by this runbook.
+Use project root `frontend`, framework Vite, install `npm ci`, build
+`npm run build:release`, and output `dist`. The public API URL is the Railway
+HTTPS root without `/api`. Configure exact Supabase Auth redirect origins and
+CORS_ALLOWED_ORIGINS, and rebuild after changing public Vite values. Public pages and authentication forms use the same React application.
 
 ### Frontend: public build-time values
 
@@ -199,7 +66,8 @@ environments intentionally; previews must not silently use production accounts.
 | `CORS_ALLOWED_ORIGINS` | Required exact frontend HTTPS origins | Same Calendar configuration | Comma-separated origins without paths, wildcards or trailing slashes |
 | `POSTGRES_POOL_MAX_SIZE` | Start with `2` | Start with `2` | Per process; account for maintenance pools too |
 | `OPENAI_API_KEY` | Required secret for Chat/OCR | Omit | Never used by the notification worker |
-| `OPENAI_MODEL` | Chosen supported model | Omit | Preserve current tested model setting |
+| `OPENAI_MODEL` | Chosen supported model | Omit | Used by Chat and as the brief default |
+| `DAILY_BRIEF_MODEL` | Optional override | Omit | Read-only Daily Brief selection |
 | `OPENAI_VISION_MODEL` | Optional image-capable override | Omit | OCR requires image inputs and structured outputs |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | Required stable secret for Calendar | Same key for event reminders | Changing this breaks existing encrypted credentials |
 | `GOOGLE_OAUTH_CLIENT_JSON` | Server-only web-client JSON secret | Same configuration for Calendar reminders | Preferred on Railway; takes precedence over client file |
@@ -234,9 +102,8 @@ plan's pool limits before increasing replicas. Never run `--reload` in productio
 Supabase Auth's **Site URL** must be the production frontend URL. Allow the exact
 frontend redirect origin used by signup (`window.location.origin`), and explicitly
 retain local development redirects only where intended. Prefer exact production
-redirects; avoid broad production wildcard allowlists. The app currently supports
-email/password with PKCE session handling; a successful notification test using a
-mock auth service does not replace a real deployed sign-in/email-confirmation test.
+redirects; avoid broad production wildcard allowlists. The app supports email/password with PKCE session handling. Verify sign-in and
+email confirmation against the deployed Supabase project before release.
 
 Verify custom SMTP and Auth email limits before opening public email signup.
 Supabase's default email service is for testing and restricts delivery to project
@@ -259,49 +126,31 @@ replace existing Google credentials or reconnect demonstration accounts merely t
 prepare hosting. Separate production Google/Supabase projects are recommended
 when moving beyond the controlled class demonstration.
 
-## Release order and checks
+## Updates, health and recovery
 
-1. Approve the hosting provider, service creation/costs, final domains and intended
-   production Supabase project. Configure secrets privately. These steps were not
-   performed by preparing this repository.
-2. Explicitly apply versioned migrations in the chosen database with the migration
-   identity. Startup validates checksums but never runs migrations. Development
-   migrations 0001–0005 are already applied; do not re-import the SQLite workspace.
-3. Provision the separate execution-only notification role and, if desired, the
-   existing chat-maintenance identity with their documented grants. No global
-   maintenance execution belongs to the API role.
-4. Deploy the API, verify readiness 200 and protected requests without a valid JWT
-   return 401. Authenticated responses use `Cache-Control: no-store`.
-5. Configure Supabase redirects, Google callback, frontend API URL and exact CORS
-   origins; deploy the frontend. Run real sign-in, refresh, logout and account-switch
-   acceptance using ordinary accounts. Test Google connection only with approval.
-6. Start the notification worker. Its ready log confirms restricted runtime and
-   execution-only dispatch validation. Verify an opted-in synthetic task reminder,
-   recurrence completion/pause cancellation, read/dismiss persistence and restart
-   deduplication. Delete only the explicitly created acceptance records.
-7. Check temporary Quick Capture expiration remains enforced. Notification and
-   chat cleanup use separate identities/functions and must not share secrets.
+Migrations 0001-0006 are applied, as confirmed by the project operator. Application
+startup validates packaged checksums; it never applies migrations. For future
+schema changes, use the separate migration identity before releasing dependent
+web/worker code. Never alter applied SQL or migration history.
 
-The worker scans immediately and then every 15 seconds. It writes durable in-app
-notifications regardless of an open browser; browser alerts still require an open
-application and explicit permission. Web Push and email are not implemented.
-Observe worker errors and connection usage; paused/sleeping hosts and external
-Calendar outages can delay delivery. No cross-service atomicity is claimed.
+Release the backend and combined worker using the same reviewed revision. Verify
+`/health/live`, `/health/ready`, missing-token rejection, authenticated access and
+account isolation. Configure the frontend's actual public values, then rebuild it.
+Check public routes by direct visit/refresh, Supabase sign-in/session restoration,
+Quick Capture continuity, Ask AI expansion, task/routine operations and approvals.
 
-## Local verification commands
+The configured Railway worker polls notifications every 60 seconds and separately
+sweeps temporary conversations every 60 seconds. Durable processing/claims prevent
+duplicates across restarts; browser alerts still require an open app and permission.
+Web Push and email delivery are not implemented. Monitor worker logs, database
+connection usage and provider failures; do not run dispatch inside API replicas.
 
-```powershell
-docker build -t dehaze-deployment-check:local .
-# Configure runtime secrets through a private env file or hosting secret store.
-docker run --rm --env-file PRIVATE_RUNTIME_ENV -p 8000:8000 dehaze-deployment-check:local
-# Run as a separate process; use worker-only dispatch credentials.
-python -m backend.notification_worker
-```
+Rollback by restoring the prior application revision while retaining additive
+schema changes. Do not drop tables, reset migration history, rerun the workspace
+import or disconnect Calendar as a rollback mechanism. Preserve the existing token
+encryption key and per-user Calendar credentials.
 
-From `frontend`: `node --test tests/*.test.js specs/*.test.js`, `npm run lint`,
-`npm run build`. Backend local PostgreSQL fixtures require
-`TEST_POSTGRES_ADMIN_URL` pointing only to a disposable local database. Never
-point those destructive fixture setup/teardown routines at hosted Supabase.
+Regression tooling and safe isolated database requirements are in [TESTING.md](TESTING.md).
 
 ## Provider documentation
 

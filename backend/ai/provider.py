@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from openai import OpenAI, APIConnectionError, APIStatusError, APITimeoutError, AuthenticationError, RateLimitError
 from backend.ai import read_tools, write_tools, usage, context
 from hashlib import sha256
-from backend.ai.instructions import INSTRUCTIONS
+from backend.ai.instructions import INSTRUCTIONS, QUICK_CAPTURE
 from backend.ai import calendar_tools, proposals
 
 
@@ -38,7 +38,16 @@ def generate_reply(history, timezone, received_at, execute_tool=None):
     current = datetime.now(utc_timezone.utc)
     local = current.astimezone(ZoneInfo(timezone))
     runtime = f"User timezone: {timezone}. Server now UTC: {current.isoformat()}. Local now: {local.isoformat()}. Message originally received at: {received_at}. Historical tool results are past snapshots; re-read for current facts."
+    from backend.preferences import current as preference_context
+    preferences=preference_context.get() or {}
+    style={'concise':'Prefer brief, direct responses.','detailed':'Explain useful detail while staying relevant.','balanced':'Use a balanced level of detail.'}[preferences.get('response_style','balanced')]
+    runtime += ' Communication preference: '+style
+    tone={'calm':'Use calm, nonjudgmental language.','direct':'Be straightforward and matter-of-fact, without guilt or pressure.','supportive':'Be warm and supportive without exaggerated praise or pressure.'}[preferences.get('assistant_tone','calm')]
+    runtime += ' Tone preference: '+tone
+    runtime += ' Default task placement preference: '+preferences.get('default_placement','automatic')+'. Explicit user destinations and saved manual placement take precedence; ambiguous notes and save-for-later thoughts may stay in Inbox. Preferences never authorize mutations or override approval rules.'
     policy_message = {'role': 'developer', 'content': INSTRUCTIONS + '\n' + proposals.CLASSIFICATION + ('\n' + context.MODEL_CONVENTIONS if context.enabled() else '')}
+    if getattr(execute_tool, 'source', None) == 'quick_capture':
+        policy_message['content'] += '\n' + QUICK_CAPTURE
     clock_message = {'role': 'developer', 'content': runtime}
     inputs = [policy_message, *history, clock_message]
     # Preserve the original conversation budget: moving policy from instructions

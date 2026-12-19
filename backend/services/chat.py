@@ -73,6 +73,7 @@ def _process_claim(turn, claimed):
                 return sent
 
             execute_tool.write_enabled = True
+            execute_tool.source = turn['source']
             execute_tool.summary_only = turn['attempt'] > 1 and state['plan_locked']
             execute_tool.finalize = lambda: actions.finalize(turn)
             execute_tool.has_planned = lambda: actions.has_planned(turn)

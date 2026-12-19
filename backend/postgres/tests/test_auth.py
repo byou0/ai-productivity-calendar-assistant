@@ -61,7 +61,7 @@ class AuthTests(unittest.TestCase):
 
     def test_routes_require_bearer_before_database_access(self):
         with TestClient(create_app(pool=object())) as client:
-            for method, path, body in [('GET','/items',None), ('POST','/items',{'title':'Private'}),
+            for method, path, body in [('GET','/items',None), ('GET','/settings',None), ('PUT','/settings',{'expected_revision':0}), ('POST','/items',{'title':'Private'}),
                 ('PATCH','/items/1',{'title':'Changed'}), ('DELETE','/items/1',None),
                 ('POST','/captures',{'text':'Private'}), ('GET','/captures/1',None), ('POST','/chat/conversations',{})]:
                 response = client.request(method, path, json=body)
@@ -91,7 +91,7 @@ class AuthTests(unittest.TestCase):
         from psycopg_pool import PoolTimeout
         from backend.postgres.chat import Chat
         app = create_app(pool=object(),verifier=lambda:CurrentUser(uuid4()))
-        with patch.object(Chat,'submit',side_effect=PoolTimeout('synthetic outage')),TestClient(app) as client:
+        with patch('backend.preferences.for_user',return_value={'values':{},'revision':0}),patch.object(Chat,'submit',side_effect=PoolTimeout('synthetic outage')),TestClient(app) as client:
             response = client.post('/chat/conversations/'+str(uuid4())+'/messages',json={
                 'client_message_id':str(uuid4()),'text':'Synthetic message','timezone':'UTC'})
         self.assertEqual(response.status_code,503)
@@ -102,6 +102,6 @@ class AuthTests(unittest.TestCase):
         from backend.postgres.actions import Actions
         from backend.services.records import RecordConflict
         app=create_app(pool=object(),verifier=lambda:CurrentUser(uuid4()))
-        with patch.object(Actions,'undo',side_effect=RecordConflict('The schedule changed.')),TestClient(app) as client:
+        with patch('backend.preferences.for_user',return_value={'values':{},'revision':0}),patch.object(Actions,'undo',side_effect=RecordConflict('The schedule changed.')),TestClient(app) as client:
             result=client.post('/chat/conversations/'+str(uuid4())+'/actions/'+str(uuid4())+'/undo',json={'request_id':str(uuid4())})
         self.assertEqual(result.status_code,409)

@@ -84,6 +84,22 @@ class CreateItem(Action):
     item: AgentItemCreate
     section_origin: Literal['explicit', 'inferred', 'default']
 
+    @model_validator(mode='after')
+    def placement_preference(self):
+        from backend.preferences import current
+        pref=current.get() or {}
+        if self.section_origin != 'explicit':
+            destination=pref.get('default_placement','automatic')
+            if self.item.type=='task' and self.item.section!='inbox' and destination!='automatic':
+                self.item.section=destination
+                self.item.section_mode='manual'
+                # The saved manual destination is an explicit user preference,
+                # bound into this proposal before review, not model authority.
+                self.section_origin='explicit'
+            else:
+                self.item.section_mode='automatic'
+        return self
+
 
 ItemField = Literal['title', 'description', 'type', 'section', 'section_mode', 'completed', 'archived',
                     'due_date', 'due_at', 'due_window_start', 'due_window_end', 'due_text', 'priority']
@@ -213,7 +229,7 @@ class ReopenTaskOccurrence(ItemTarget):
     expected_marked_at: AwareDatetime
 
 
-MODELS = {'create_item': CreateItem, 'update_item': UpdateItem, 'delete_item': ItemTarget,
+MODELS = {'create_item': CreateItem, 'update_item': UpdateItem,
           'create_routine': CreateRoutine, 'update_routine': UpdateRoutine,
           'mark_routine': MarkRoutine, 'set_task_recurrence': TaskRecurrence,
           'mark_task_occurrence': MarkTask,
@@ -230,7 +246,6 @@ DESCRIPTIONS = {
     'mark_task_occurrence': 'Complete the authoritative completion_target from current item.recurrence/get_task_recurrence: outstanding first, otherwise the next uncompleted scheduled occurrence, which may be completed early. Skip is only for an outstanding occurrence. Send its exact rule_id/date; never skip over an outstanding occurrence or mark multiple future dates automatically. A fresh item read with metadata is sufficient. Keeps the parent and recurrence anchor unchanged; use this instead of completed=true. Clarify only genuinely ambiguous identity.',
     'create_item': 'Propose creating a task/note. Choose a contextual base section: unresolved ideas inbox; urgent work in_focus; later plans on_horizon; only completed tasks cleared. Backend automatically places organized dated tasks using its upcoming window. Set section_origin=explicit only for an intentional user placement, not your recommendation; recommendations use inferred/default and remain automatic. Do not invent urgency or deadlines. Include consequential assumptions/provenance. action_key is stable within this request. Proposals are NOT yet persisted items: backend executes the whole plan after planning finishes.',
     'update_item': 'Propose editing a previously retrieved item using its actual revision. A fresh unambiguous find_items result already supplies the ID and revision; do not repeat it with get_item. Typed field assignments preserve omitted fields; null clears nullable fields. Clear conflicting schedule precision fields explicitly. Include a newly inferred base section only when deadline/urgency changes; section_mode=manual is protected. Change section_mode only on explicit user request: automatic releases the placement override; manual keeps it. Such requests use section_origin=explicit. Lifecycle uses completed/archived booleans. No mutation occurs until backend finalizes the whole plan.',
-    'delete_item': 'Propose deletion of a retrieved item and its attached reminders. Backend ALWAYS requires fixed-target confirmation. Never say deleted on a planned/pending result.',
     'create_reminder': 'Propose an attached date-only sticky or exact timed reminder. Search/reuse a confident existing parent; if none exists, create an identifiable task/note and link it via item_action_key without asking permission. Multiple plausible parents require clarification. Check existing reminders on reused items to avoid repeating the same pending schedule. A SPECIFIC DAY WITHOUT A TIME is sufficient: immediately propose remind_date and remind_at=null, never ask for an optional time. Exactly one schedule, timezone and original wording. No flexible/text-only schedules. For a newly planned item use item_action_key, otherwise known item_id. Backend resolves IDs after item creation.',
     'update_reminder': 'Propose reminder schedule edits or status pending/dismissed using a retrieved reminder revision. Date/time are mutually exclusive: clear the other with null. Setting a schedule resolves legacy flexible fields. No notification delivery.',
     'delete_reminder': 'Propose deleting a retrieved reminder. Backend ALWAYS requires confirmation.',

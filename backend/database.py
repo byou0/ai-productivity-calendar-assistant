@@ -31,6 +31,7 @@ def initialize_database() -> None:
     conn = get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("CREATE TABLE IF NOT EXISTS user_preferences(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS captures (
                 id INTEGER PRIMARY KEY,
@@ -238,6 +239,8 @@ def initialize_database() -> None:
         initialize_routines(conn)
         from backend.repositories.notifications import initialize as initialize_notifications
         initialize_notifications(conn)
+        from backend.repositories.daily_brief import initialize as initialize_daily_briefs
+        initialize_daily_briefs(conn)
         conn.execute("""UPDATE conversations SET last_user_activity_at=coalesce(
             (SELECT max(created_at) FROM chat_messages WHERE conversation_id=conversations.id AND role='user'),created_at)
             WHERE last_user_activity_at IS NULL""")

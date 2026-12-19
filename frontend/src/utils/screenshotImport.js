@@ -76,7 +76,7 @@ export function creationProposal(row) {
 export function creationProposals(row) {
   const parent = creationProposal(row)
   if (!row.includeReminder) return [parent]
-  if (!['task', 'note'].includes(row.kind)) throw new Error('Attached reminders need a task or note. Routine and event notification delivery is not available in PostgreSQL yet.')
+  if (!['task', 'note'].includes(row.kind)) throw new Error('Attached reminder notes need a task or note. Configure scheduled app alerts in routine or event details.')
   if (!validDate(row.reminderDate)) throw new Error('Choose an exact reminder date, or exclude the reminder.')
   const remindAt = row.reminderTime ? timedEndpoint(`${row.reminderDate}T${row.reminderTime}`, row.reminderOccurrence).date_time : null
   return [parent, { operation: 'create_reminder', source_text: row.suggestion.source_text || '', reminder: {

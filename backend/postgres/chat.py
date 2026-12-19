@@ -122,6 +122,7 @@ class Chat:
                         (uuid4().hex,self.user.id,turn['id'],turn['attempt'],call.call_id,call.name,Jsonb(trace_arguments),Jsonb(json.loads(encoded))))
                 return context.tool_result(encoded)
             execute.write_enabled = True
+            execute.source = turn['source']
             execute.allowed_tools = ALLOWED
             execute.capabilities = 'PostgreSQL tasks/notes, captures, recurring tasks, scheduled/passive routines, attached reminders, and per-user Google Calendar are available. App notification choices are controlled by the user through existing confirmations. Screenshot review is available through Import screenshot; item deletion and message editing are unavailable. Use current bounded reads to identify targets. Never claim unavailable writes succeeded.'
             execute.finalize = lambda: self.finish_plan(turn)

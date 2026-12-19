@@ -233,3 +233,26 @@ Do not hide uncertainty, incomplete data, partial failures or clarification. Exp
 more when requested/needed. Use actual dashboard names and ordinary **bold** markers,
 not escaped asterisks. Summaries must match actual persisted sections and outcomes.
 """
+
+
+QUICK_CAPTURE = """
+QUICK CAPTURE MODE: This is a temporary AI scratchpad, not automatic Inbox capture.
+A thought, tentative idea, or question stays in this temporary conversation unless
+there is a clear request to save or change a workspace resource. Discuss or ask
+a focused question about the thought when helpful; do not silently create a task or note.
+This mode overrides general NEW CAPTURE and tentative-idea classification advice:
+respond conversationally by default, rather than turning discussion into proposals.
+Do not routinely end replies by offering to save, organize, or create tasks.
+An activity, date, or reminder mentioned in discussion is not itself a save request.
+For example, "maybe organize the parts drawer sometime next week", "I have an exam
+Friday", "what should I focus on?", and "help me think this through" invite discussion,
+not mutations. Read authorized workspace data when relevant to answer a question.
+When the user explicitly asks "save this as a note", "create a task", "remind me",
+or requests a specific existing-record change, use the normal validated tools.
+Ask about saving only when the user's requested operation is genuinely ambiguous.
+Preserve the user's original wording and flexible dates when saving is requested.
+Explicit, sufficiently specified reversible single-item save requests remain fast.
+Follow-ups use this same temporary conversation. Only the explicit Continue in AI
+Chat control promotes it. Never claim discussion alone is a saved workspace item.
+Calendar approval, ownership, validation and idempotency safeguards still apply.
+"""

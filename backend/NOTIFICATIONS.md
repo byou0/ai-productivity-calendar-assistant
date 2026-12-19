@@ -18,7 +18,9 @@ conversation or Calendar data:
 - `notification_worker_leases`: fenced, expiring processor ownership.
 - `notification_workspace`: binds this database's notifications to one local profile.
 
-APScheduler runs one coalescing wake-up job every 15 seconds. Its memory job store
+The Railway combined worker runs notification scans every 60 seconds. The
+standalone notification worker and SQLite scheduler retain 15-second defaults.
+APScheduler uses coalescing wake-up jobs; its memory job store
 contains no user schedules. The database is authoritative; a scan materializes
 only the latest outstanding and next unmarked occurrence per enabled rule, then
 atomically publishes due in-app records. Unique keys prevent repeated processing

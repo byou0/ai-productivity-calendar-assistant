@@ -31,7 +31,8 @@ need a visual redesign, security audit or repository-wide bug hunt.
 
 ## Project boundaries
 
-- Do not modify the root `README.md`; it is the class project specification.
+- Modify the root `README.md` only when explicitly requested; preserve its EGR404
+  requirements, verified project facts, and reproducible setup instructions.
 - Preserve the React/Vite and FastAPI architecture, authenticated PostgreSQL mode,
   and SQLite development compatibility. Reuse shared services,
   repositories, editors and API helpers rather than creating parallel workflows.

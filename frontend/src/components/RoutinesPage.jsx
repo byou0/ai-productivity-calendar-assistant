@@ -1,3 +1,6 @@
+import { newReminderTiming } from '../settings/state.js'
+import { wrapModalFocus } from '../utils/focus'
+import { useConfirmation } from '../utils/confirmAction'
 import { features } from '../auth/config.js'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
@@ -13,11 +16,11 @@ function RoutineEditor({ routine, onClose, onSaved }) {
   const [title, setTitle] = useState(routine?.title || '')
   const [description, setDescription] = useState(routine?.description || '')
   const [schedule, setSchedule] = useState(routine?.schedule || null)
-  const [notification, setNotification] = useState({ enabled: false, offset_minutes: 0, date_hour: 9, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
+  const [notification, setNotification] = useState(newReminderTiming)
   const [busy, setBusy] = useState(false)
   const [persisted, setPersisted] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { dialog.current.showModal() }, [])
+  useEffect(() => { const opener = document.activeElement; const node = dialog.current; if (!node.open) node.showModal(); return () => { node.close(); if (opener?.isConnected) opener.focus() } }, [])
   async function save(event) {
     event.preventDefault()
     if (lock.current) return
@@ -34,7 +37,7 @@ function RoutineEditor({ routine, onClose, onSaved }) {
     } catch (failure) { setError(failure.message) }
     finally { lock.current = false; setBusy(false) }
   }
-  return <dialog ref={dialog} className="item-dialog" aria-labelledby="routine-editor-title" onCancel={(event) => { event.preventDefault(); if (!lock.current) onClose() }}>
+  return <dialog ref={dialog} className="item-dialog" onKeyDown={(event) => wrapModalFocus(event, dialog.current)} aria-labelledby="routine-editor-title" onCancel={(event) => { event.preventDefault(); if (!lock.current) onClose() }}>
     <header className="dialog-header"><h2 id="routine-editor-title">{routine ? 'Edit routine' : 'New routine'}</h2></header>
     <form className="dialog-content editor-fields" onSubmit={save}><fieldset disabled={busy || persisted} className="plain-fieldset editor-fields">
       <label>Title<input autoFocus required maxLength={500} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
@@ -59,10 +62,12 @@ function History({ routine, onClose, onChanged }) {
   const end = localDay()
   const start = `${Number(end.slice(0, 4)) - 1}${end.slice(4)}`.replace(/-02-29$/, '-02-28')
   useEffect(() => {
-    dialog.current.showModal()
+    const opener = document.activeElement
+    const node = dialog.current
+    if (!node.open) node.showModal()
     const controller = new AbortController()
     api.routineHistory(routine.id, start, end, controller.signal).then(setRows).catch((failure) => { if (failure.name !== 'AbortError') setError(failure.message) })
-    return () => controller.abort()
+    return () => { controller.abort(); node.close(); if (opener?.isConnected) opener.focus() }
   }, [routine.id, start, end])
   async function change(row, remove = false) {
     if (lock.current) return
@@ -74,7 +79,7 @@ function History({ routine, onClose, onChanged }) {
     } catch (failure) { setError(failure.message) }
     finally { lock.current = false; setBusy(false) }
   }
-  return <dialog className="item-dialog" ref={dialog} aria-labelledby="routine-history-title" onCancel={(event) => { event.preventDefault(); if (!lock.current) onClose() }}>
+  return <dialog className="item-dialog" ref={dialog} onKeyDown={(event) => wrapModalFocus(event, dialog.current)} aria-labelledby="routine-history-title" onCancel={(event) => { event.preventDefault(); if (!lock.current) onClose() }}>
     <header className="dialog-header"><h2 id="routine-history-title">{routine.title} history</h2><button className="button secondary" disabled={busy} onClick={onClose}>Close</button></header>
     <div className="dialog-content"><p className="muted">Past year · earlier missed occurrences stay in history.</p>{error && <p role="alert" className="inline-error">{error}</p>}
       {!rows ? <p role="status">{error ? 'Close and reopen history to retry.' : 'Loading history…'}</p> : !rows.length ? <p>No marks or scheduled occurrences in this period.</p> : <ul className="routine-history">{rows.map((row) => <li key={row.id || `${row.rule_id}:${row.occurrence_date}`}>
@@ -85,7 +90,8 @@ function History({ routine, onClose, onChanged }) {
   </dialog>
 }
 
-export default function RoutinesPage({ initialTarget, onTargetHandled, showCreateButton = true } = {}) {
+export default function RoutinesPage({ initialTarget, onTargetHandled, showCreateButton = true, onAsk } = {}) {
+  const confirm = useConfirmation()
   const [rows, setRows] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -127,7 +133,7 @@ export default function RoutinesPage({ initialTarget, onTargetHandled, showCreat
   }, [])
   async function act(row, action) {
     if (lock.current) return
-    if (action === 'delete' && !window.confirm(`Delete ${row.title} and its routine history?`)) return
+    if (action === 'delete' && !await confirm(`Delete ${row.title} and its routine history?`)) return
     lock.current = true; setBusyId(row.id); setError(''); setNotice('')
     let operationKey
     try {
@@ -156,7 +162,7 @@ export default function RoutinesPage({ initialTarget, onTargetHandled, showCreat
       <p className={row.outstanding?.overdue ? 'routine-state routine-overdue' : 'routine-state'}>{row.schedule ? recurrenceLabel(row) : elapsedLabel(row.last_completed_at)}</p>
       <div className="routine-actions"><button className="button primary" disabled={busyId !== null || row.paused || Boolean(row.schedule && !row.outstanding)} onClick={() => act(row, 'completed')}>{!row.schedule ? 'Mark done now' : 'Complete'}</button>
         {row.schedule && <button className="button secondary" disabled={busyId !== null || !row.outstanding || row.paused} onClick={() => act(row, 'skipped')}>Skip</button>}
-        <div className="routine-management"><button className="button secondary" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="button secondary" onClick={() => setHistory(row)}>History</button><details className="routine-more"><summary aria-label={`More actions for ${row.title}`} title="More actions">More</summary><div><button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button></div></details></div>
+        <div className="routine-management"><button className="button secondary" disabled={busyId !== null} onClick={() => setEditor(row)}>Edit</button><button className="button secondary" onClick={() => setHistory(row)}>History</button><details className="routine-more"><summary aria-label={`More actions for ${row.title}`} title="More actions">More</summary><div>{onAsk && <button className="text-button" onClick={() => onAsk(row)}>Ask AI about series</button>}{onAsk && row.outstanding && <button className="text-button" onClick={() => onAsk(row, row.outstanding)}>Ask AI about occurrence</button>}<button className="text-button" disabled={busyId !== null} onClick={() => act(row, 'pause')}>{row.paused ? 'Resume' : 'Pause'}</button><button className="text-button danger" disabled={busyId !== null} onClick={() => act(row, 'delete')}>Delete</button></div></details></div>
       </div>
     </article>)}</div>}
     {editor && <RoutineEditor routine={editor.id ? editor : null} onClose={() => setEditor(null)} onSaved={refresh} />}

@@ -1,4 +1,4 @@
-import { assertWorkspace, workspaceScope } from '../auth/workspace.js'
+import { assertWorkspace, onWorkspaceLeave, workspaceScope } from '../auth/workspace.js'
 
 // Capture the identity once; delayed image reads must never write into a new account.
 export function screenshotSession(storage) {
@@ -17,3 +17,13 @@ export function screenshotSession(storage) {
     },
   }
 }
+
+onWorkspaceLeave((scope) => {
+  // No server resources are removed. Logout/account switching drops only the
+  // departing account's local extraction draft, including pending review IDs.
+  try {
+    const key = `${scope.namespace}dehaze-screenshot-drafts-v1`
+    globalThis.sessionStorage?.removeItem(key)
+    globalThis.sessionStorage?.removeItem(key + '-batch')
+  } catch { /* Storage may be blocked; account fencing still prevents reuse. */ }
+})

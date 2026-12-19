@@ -35,7 +35,7 @@ Inspect works before migration `0004_workspace_import.sql` is applied. Applying
 requires that separately reviewed migration; do not alter migrations 0001–0003.
 This feature does not automatically run migrations or import at application
 startup. The new backend checkout requires migration 0004 before PostgreSQL app
-startup, as with other pending migrations.
+startup.
 
 ## Scope and historical safety
 

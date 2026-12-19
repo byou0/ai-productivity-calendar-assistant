@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:release": "node scripts/release-build.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test:auth": "node --test specs/*.test.js"

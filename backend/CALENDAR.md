@@ -29,7 +29,7 @@ protection, and an appropriate secrets store before removing these local restric
 4. Create an OAuth client of type **Web application**. Register this exact
    authorized redirect URI: `http://localhost:8000/calendar/oauth/callback`.
 5. Download that client's JSON to `backend/credentials.calendar-web.json`.
-   Existing desktop credentials and experimental script tokens are separate;
+   Existing credentials from other OAuth clients are separate;
    they are not imported, modified, or reused automatically.
 
 The scopes allow event operations on accessible calendars and reading the
@@ -177,7 +177,7 @@ Timed event request body:
 ```json
 {
   "title": "Project review",
-  "description": "Review the current prototype",
+  "description": "Review the project plan",
   "location": "Study room",
   "start": {"date_time": "2026-11-20T14:00:00-05:00", "timezone": "America/New_York"},
   "end": {"date_time": "2026-11-20T15:00:00-05:00", "timezone": "America/New_York"}
@@ -242,8 +242,7 @@ Each Google transport request has a 15-second timeout; library retries are disab
 and credential refresh is bounded. One HTTP operation can make several Google calls
 (access validation, current event, mutation/recovery). `If-Match` is enforced both
 against the retrieved event and by Google at mutation time. Stale versions return
-409 without overwriting the remote change. This uses the official client fallback
-because `gcsa`'s convenience mutation methods do not expose conditional headers.
+409 without overwriting the remote change. This uses the official Google client with explicit conditional request headers.
 See Google's [ETag guide](https://developers.google.com/workspace/calendar/api/guides/version-resources).
 
 Operation keys are scoped to the profile and bound to connection generation,
@@ -301,8 +300,8 @@ payloads and secrets are not passed through to clients. Calendar responses use
   from this application's reminders and notification delivery.
 - The local operation ledger stores result snapshots, not a synchronized event
   database. No task/reminder rows are populated or altered by Calendar services.
-- A live Google authorization round trip is a manual verification step. Automated
-  tests use synthetic temporary SQLite databases and mocked Google APIs only.
+- Verify Google consent with an authorized account before release.
+  See [TESTING.md](TESTING.md) for isolated SQLite/PostgreSQL checks and provider mocks.
 
 ## Agent access
 
@@ -386,7 +385,7 @@ operations; `calendar_google.py` owns the Google client/ETag/error boundary;
 `calendar_auth.py` owns OAuth/encryption/refresh; `calendar_logging.py` redacts
 callback access logs. `repositories/calendar.py` owns additive SQLite tables
 `calendar_accounts`, `calendar_oauth_states`, and `calendar_operations`.
-Existing tables and experimental credentials/tokens are preserved.
+Initialization preserves existing application tables and credentials.
 
 ## PostgreSQL deployment and per-user OAuth
 

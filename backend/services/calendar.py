@@ -102,7 +102,10 @@ def get_event(account_id, event_id, calendar_id=None):
     chosen = resolve_calendar(account_id, calendar_id)
     with gateway(account_id) as (api, _):
         calendar = access(api, chosen)
-        return event_view(current_event(api, calendar['id'], event_id), calendar['id'], calendar.get('defaultReminders', []))
+        event = event_view(current_event(api, calendar['id'], event_id), calendar['id'], calendar.get('defaultReminders', []))
+        # Reuse the calendar metadata already fetched for access validation.
+        event['calendar_name'] = calendar.get('summaryOverride') or calendar.get('summary') or calendar['id']
+        return event
 
 
 def editable(raw):

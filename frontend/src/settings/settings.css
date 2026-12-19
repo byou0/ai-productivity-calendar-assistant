@@ -1,0 +1,24 @@
+.settings-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:24px; align-items:start; }
+.settings-nav { display:grid; gap:8px; }
+.settings-nav .button.secondary { justify-content:flex-start; text-align:left; white-space:normal; border-color:transparent; background:transparent; padding:10px 12px; min-height:42px; color:var(--secondary-ink); }
+.settings-nav .button[aria-current=page] { background:var(--interaction-selected); color:var(--ink); box-shadow:inset 3px 0 var(--accent); font-weight:600; }
+.settings-nav .button.secondary:hover:not(:disabled) { background:var(--interaction-hover); }
+.settings-content { min-width:0; max-width:850px; padding:24px; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-surface); }
+.settings-heading { display:flex; gap:16px; justify-content:space-between; align-items:start; padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--line); }
+.settings-heading > div { min-width:0; }
+.settings-heading h2 { font-size:20px; overflow-wrap:anywhere; }
+.settings-save-state { min-height:22px; margin-top:6px; color:var(--secondary-ink); font-size:12px; line-height:1.6; }
+.settings-save-state[data-state=unsaved] { color:var(--warning); }
+.settings-save-state[data-state=error] { color:var(--danger); }
+.settings-reload { flex-shrink:0; gap:6px; font-size:12px; }
+@media(max-width:600px) { .settings-heading { flex-wrap:wrap; gap:8px; } .settings-heading > div { flex:1 1 180px; } }
+.settings-content > p { margin-block:12px; line-height:1.7; }
+.settings-content .editor-fields { display:grid; gap:16px; }
+.settings-content label { display:grid; gap:6px; }
+.settings-content input, .settings-content select { min-width:0; width:100%; padding:10px; border:1px solid var(--control-border); background:var(--surface); color:var(--ink); }
+.settings-content .form-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.settings-notifications .notification-panel { position:static; width:100%; max-height:none; box-shadow:none; margin-top:20px; animation:none; opacity:1; transform:none; }
+@media(max-width:900px) { .settings-layout { grid-template-columns:minmax(0,1fr); gap:16px; } .settings-nav { display:flex; flex-wrap:wrap; } .settings-content { padding:16px; } }
+:root[data-motion=reduce] *, :root[data-motion=reduce] *::before, :root[data-motion=reduce] *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+.nav-link.mobile-settings { display:none; }
+@media(max-width:900px) { .nav-link.mobile-settings { display:flex; } }

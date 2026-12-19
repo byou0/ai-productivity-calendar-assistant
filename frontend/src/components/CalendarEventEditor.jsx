@@ -1,11 +1,14 @@
+import { useConfirmation } from '../utils/confirmAction'
 import { features } from '../auth/config.js'
 import { useEffect, useRef, useState } from 'react'
 import { calendarApi } from '../api/client'
 import { browserZone, calendarError, eventForm, eventPayload, localCandidates, shouldRetainOperation } from '../utils/calendar'
 import Icon from './Icon'
 import SourceReminderSettings from './SourceReminderSettings'
+import { wrapModalFocus } from '../utils/focus'
 
-export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError }) {
+export default function CalendarEventEditor({ initialForm, accountId, calendar, calendars, event, day, pending, onPending, onClose, onSaved, onAuthorizationError, onAsk }) {
+  const confirm = useConfirmation()
   const dialog = useRef(null)
   const busyRef = useRef(false)
   const [current, setCurrent] = useState(event)
@@ -20,18 +23,18 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
   const writable = ['owner', 'writer'].includes(calendar.access_role)
   const editable = writable && (!current || current.organizer_self)
 
-  useEffect(() => { if (!dialog.current.open) dialog.current.showModal() }, [])
+  useEffect(() => { const opener = document.activeElement; const node = dialog.current; if (!node.open) node.showModal(); return () => { node.close(); if (opener?.isConnected) opener.focus() } }, [])
   useEffect(() => {
     if (!retryAfter) return
     const timer = window.setInterval(() => setClock(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [retryAfter])
 
-  function close() {
+  async function close() {
     if (busyRef.current) return
     if (pending) {
-      if (!window.confirm('This request may already have completed. It will be kept so you can resume with the same request key. Close for now?')) return
-    } else if (dirty && !window.confirm('Close without saving your event changes?')) return
+      if (!await confirm('This request may already have completed. It will be kept so you can resume with the same request key. Close for now?')) return
+    } else if (dirty && !await confirm('Close without saving your event changes?')) return
     onClose()
   }
 
@@ -82,14 +85,14 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
     } catch (failure) { setError(failure.message) }
   }
 
-  function remove() {
-    if (busyRef.current || pending || stale || !window.confirm(`Delete “${current.title || 'Untitled event'}” from Google Calendar? This cannot be undone here.`)) return
+  async function remove() {
+    if (busyRef.current || pending || stale || !await confirm(`Delete “${current.title || 'Untitled event'}” from Google Calendar? This cannot be undone here.`)) return
     execute({ kind: 'delete', key: crypto.randomUUID(), calendarId, event: current, payload: null, form })
   }
 
   async function reload() {
     if (busyRef.current) return
-    if (dirty && !window.confirm('Reload the latest event and discard unsaved changes?')) return
+    if (dirty && !await confirm('Reload the latest event and discard unsaved changes?')) return
     busyRef.current = true; setBusy(true)
     try {
       const fresh = await calendarApi.event(accountId, calendarId, current.id)
@@ -99,9 +102,10 @@ export default function CalendarEventEditor({ initialForm, accountId, calendar, 
   }
 
   const googleAlerts = current?.google_alerts_configured ?? Boolean(current?.google_reminders?.useDefault || current?.google_reminders?.overrides?.length)
-  return <dialog className="item-dialog calendar-event-dialog" ref={dialog} aria-labelledby="calendar-event-heading" onCancel={(e) => { e.preventDefault(); close() }}>
+  return <dialog className="item-dialog calendar-event-dialog" ref={dialog} aria-labelledby="calendar-event-heading" onCancel={(e) => { e.preventDefault(); close() }} onKeyDown={(event) => { wrapModalFocus(event, dialog.current); if (event.key === 'Escape') { event.preventDefault(); close() } }}>
     <header className="dialog-header"><h2 id="calendar-event-heading">{current ? 'Event details' : 'New event'}</h2><button className="icon-button" type="button" onClick={close} disabled={busy} aria-label="Close event"><Icon name="close" /></button></header>
     <div className="dialog-content">
+      {current && onAsk && <button className="button secondary" disabled={busy || Boolean(pending)} onClick={async () => { if (dirty && !await confirm('Discuss the saved event without saving these edits?')) return; onClose(); onAsk(current) }}>Ask AI about this event</button>}
       {!editable && <p>This event is read-only here. Changes require a writable calendar and an event organized on that calendar.</p>}
       <p className="muted">Times use {browserZone()}.</p>
       <form onSubmit={submit} className="editor-fields">

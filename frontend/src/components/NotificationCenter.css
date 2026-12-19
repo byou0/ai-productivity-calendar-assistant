@@ -1,6 +1,6 @@
 .notification-center { position:relative; flex-shrink:0; }
 .notification-bell { position:relative; }
-.notification-count { position:absolute; top:-4px; right:-5px; border-radius:1rem; background:var(--focus-ring); color:white; padding:1px 5px; font-size:10px; }
+.notification-count { position:absolute; top:-4px; right:-5px; border-radius:1rem; background:var(--accent-fill); color:var(--on-accent); padding:1px 5px; font-size:10px; }
 .notification-panel { position:absolute; right:0; top:calc(100% + 12px); width:min(420px,calc(100vw - 24px)); max-height:min(650px,calc(100dvh - 100px)); overflow-y:auto; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--surface,white); box-shadow:0 8px 28px #243c2620; z-index:40; }
 .notification-panel header { display:flex; gap:12px; justify-content:space-between; align-items:center; }
 .notification-panel h2 { margin:0; font-size:18px; }
