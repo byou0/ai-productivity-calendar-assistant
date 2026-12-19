@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react'
 import { useConfirmation } from '../utils/confirmAction'
 import CalendarPage from '../components/CalendarPage'
+import Icon from '../components/Icon'
 import NotificationCenter from '../components/NotificationCenter'
 import './settings.css'
-import './dark.css'
 import { bindChatState } from '../utils/chat'
 
 const categories=[['appearance','Appearance'],['organization','Tasks & Organization'],['notifications','Notifications & Reminders'],['calendar','Calendar & Scheduling'],['assistant','AI Assistant'],['account','Account & Data']]
@@ -19,33 +19,37 @@ export default function SettingsPage({preferences,account,onLogout,onOpenNotific
     setEditState(next);storage.write('settings.draft',next)
   }
   const draft={...saved.values,...edits}
-  const dirty=edits!==null
+  const dirty=edits!==null && Object.keys(saved.values).some(key=>draft[key]!==saved.values[key])
   const [busy,setBusy]=useState(false)
+  const [reloading,setReloading]=useState(false)
   const [message,setMessage]=useState('')
   const [failure,setFailure]=useState('')
   const confirm=useConfirmation(), lock=useRef(false)
   const change=(key,value)=>{setDraft(before=>({...before || saved.values,[key]:value}));setMessage('');setFailure('')}
   async function submit(event){
-    event.preventDefault();if(lock.current)return;lock.current=true;setBusy(true);setFailure('')
+    event.preventDefault();if(lock.current||!dirty||!available)return;lock.current=true;setBusy(true);setFailure('')
     try{const result=await save(draft,editState?.revision ?? saved.revision);if(result){setDraft(null);setMessage('Preferences saved.')}}
     catch(error){setFailure(error.message)}finally{lock.current=false;setBusy(false)}
   }
   async function loadLatest(){
     if(dirty&&!await confirm('Discard unsaved settings and load the latest preferences?'))return
-    setBusy(true)
-    try{const result=await reload();if(result){setDraft(null);setFailure('');setMessage('Latest settings loaded.')}}catch(error){setFailure(error.message)}finally{setBusy(false)}
+    setBusy(true);setReloading(true)
+    try{const result=await reload();if(result){setDraft(null);setFailure('');setMessage('Latest settings loaded.')}}catch(error){setFailure(error.message)}finally{setBusy(false);setReloading(false)}
   }
   return <section className="settings-layout" aria-label="Settings">
     <nav className="settings-nav" aria-label="Settings categories">{categories.map(([key,label])=><button className="button secondary" type="button" key={key} aria-current={category===key?'page':undefined} onClick={()=>{setCategory(key);storage.write('settings.category',key)}}>{label}</button>)}</nav>
     <div className="settings-content">
-      {loading&&<p role="status">Loading preferences...</p>}{error&&<p className="inline-error" role="alert">{error} <button className="text-button" onClick={loadLatest}>Reload settings</button></p>}
-      <button type="button" className="text-button" disabled={busy||loading} onClick={loadLatest}>Reload settings</button>
-      <h2>{categories.find(([key])=>key===category)[1]}</h2>
+      <header className="settings-heading">
+        <div><h2>{categories.find(([key])=>key===category)[1]}</h2>
+        <p className="settings-save-state" role="status" aria-live="polite" data-state={failure||error?'error':dirty?'unsaved':'saved'}>{loading||reloading?'Loading preferences...':busy?'Saving preferences...':failure?'Changes not saved':error?'Preferences unavailable':dirty?'Unsaved changes':message||'All changes saved'}</p></div>
+        <button type="button" className="text-button settings-reload" disabled={busy||loading} onClick={loadLatest}><Icon name="refresh" size={16} />Reload settings</button>
+      </header>
+      {error&&<p className="inline-error" role="alert">{error}</p>}
       <form onSubmit={submit} className="editor-fields">
       <fieldset className="plain-fieldset editor-fields" disabled={loading||busy||!available}>
       {category==='appearance'&&<>
-        <label>Appearance<select value={draft.appearance} onChange={e=>change('appearance',e.target.value)}><option value="light">Original Dehaze - Light</option><option value="dark">Original Dehaze - Dark</option><option value="system">Follow device appearance</option></select></label>
-        <p className="field-hint">Keep Dehaze's original layout and green identity. Dark uses a quieter forest-slate palette; System follows your device. Both keep the same workspace and controls.</p>
+        <label>Appearance<select value={draft.appearance} onChange={e=>change('appearance',e.target.value)}><optgroup label="Original Dehaze"><option value="light">Original Dehaze - Light</option><option value="dark">Original Dehaze - Dark</option><option value="system">Follow device appearance</option></optgroup><optgroup label="Optional appearances"><option value="editorial">Calm Editorial</option><option value="precision">Precision Workspace</option><option value="ambient">Ambient Intelligence</option></optgroup></select></label>
+        <p className="field-hint">Keep Dehaze's original layout and green identity. Dark uses neutral charcoal with restrained sage accents; System follows your device. Optional appearances change colors, typography and corner treatments only; all keep the same workspace and controls.</p>
         <label>Motion<select value={draft.motion} onChange={e=>change('motion',e.target.value)}><option value="system">Respect device reduced-motion setting</option><option value="reduce">Reduce motion</option></select></label>
       </>}
       {category==='organization'&&<>
@@ -68,7 +72,7 @@ export default function SettingsPage({preferences,account,onLogout,onOpenNotific
       {category==='assistant'&&<><label>Communication tone<select value={draft.assistant_tone} onChange={e=>change('assistant_tone',e.target.value)}><option value="calm">Calm and nonjudgmental</option><option value="direct">Direct and matter-of-fact</option><option value="supportive">Warm and supportive</option></select></label><label>Response detail<select value={draft.response_style} onChange={e=>change('response_style',e.target.value)}><option value="balanced">Balanced</option><option value="concise">Concise</option><option value="detailed">Detailed</option></select></label><p className="field-hint">Applied to new AI Chat and temporary Quick Capture replies. Approval, ownership and deletion restrictions always apply. Daily Brief stays compact and read-only.</p></>}
       {category==='account'&&<><p>{account?.email?<>Signed in as <strong>{account.email}</strong></>:'Local workspace'}</p><p className="field-hint">Archive keeps work out of active lists and lets you restore or manually delete selected items. Cleared contains completion history. Deleting a conversation does not delete its saved tasks or events. Account deletion and data export are not available.</p><div className="form-actions"><a className="button secondary" href="#tasks">Tasks &amp; notes</a><a className="button secondary" href="#inbox">Thought Inbox</a><a className="button secondary" href="#archive">Open Archive</a><a className="button secondary" href="#tasks/cleared">Open Cleared</a></div></>}
       </fieldset>
-      {failure&&<p className="inline-error" role="alert">{failure} <button type="button" className="text-button" onClick={loadLatest}>Load latest settings</button></p>}{message&&<p role="status">{message}</p>}
+      {failure&&<p className="inline-error" role="alert">{failure} <button type="button" className="text-button" onClick={loadLatest}>Load latest settings</button></p>}
       {['appearance','organization','notifications','calendar','assistant'].includes(category)&&<div className="form-actions"><button type="button" className="button secondary" disabled={busy||!dirty} onClick={()=>{setDraft(null);setFailure('')}}>Reset changes</button><button type="submit" className="button primary" disabled={loading||busy||!dirty||!available}>{busy?'Saving...':'Save preferences'}</button></div>}
       </form>
       {category==='notifications'&&<><p className="field-hint">App reminders persist in Notifications. Browser pop-ups require permission and an open Dehaze tab; Web Push is not available. Edit timing on existing rules below or configure an alert in an item's Schedule.</p><NotificationCenter embedded onOpen={onOpenNotification} /></>}

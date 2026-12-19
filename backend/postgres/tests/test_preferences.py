@@ -37,6 +37,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(self.client.put('/settings',json={**saved['values'],'expected_revision':0}).status_code,409)
         self.assertEqual(self.client.put('/settings',json={**saved['values'],'owner_id':'another-user','expected_revision':saved['revision']}).status_code,422)
         self.assertEqual(self.client.get('/settings').json(),saved)
+    def test_optional_appearances_persist_and_reject_unknown_values(self):
+        for appearance in ('editorial','precision','ambient','light','dark','system'):
+            saved=self.save(appearance=appearance)
+            self.assertEqual(self.client.get('/settings').json(),saved)
+        before=self.client.get('/settings').json()
+        bad=self.client.put('/settings',json={**before['values'],'appearance':'unknown-theme','expected_revision':before['revision']})
+        self.assertEqual(bad.status_code,422)
+        self.assertEqual(self.client.get('/settings').json(),before)
+
     def test_window_clock_manual_and_reset(self):
         auto=self.create(due_date='2026-12-17')
         manual=self.create(due_date='2026-12-17',section='on_horizon',section_mode='manual')

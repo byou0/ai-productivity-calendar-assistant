@@ -421,3 +421,5 @@ This is local-development persistence, not multi-user SQLite authentication.
 The disposable PostgreSQL preference integration test runs only with a LOCAL
 TEST_POSTGRES_ADMIN_URL; it must not target Supabase or another persistent database.
 No additional credentials or service roles are needed.
+
+Optional appearance values `editorial`, `precision` and `ambient` use the same revision-checked preferences JSON and require no additional migration. Deploy the matching backend validation before enabling these frontend options.

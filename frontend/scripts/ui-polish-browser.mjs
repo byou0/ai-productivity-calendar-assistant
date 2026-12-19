@@ -92,7 +92,7 @@ socket.onmessage = async event => {
   listener(event)
   if(data.method !== 'Fetch.requestPaused') return
   const { requestId, request } = data.params
-  if (!new URL(request.url).pathname.startsWith('/api/')) { await call('Fetch.continueRequest', {requestId}); return }
+  if (!new URL(request.url).pathname.startsWith('/api/')) { await call('Fetch.continueRequest', {requestId}).catch(error=>{if(!error.message.includes('Invalid InterceptionId'))throw error}); return }
   const path = new URL(request.url).pathname.replace(/^\/api/, '')
   if(!['GET','OPTIONS'].includes(request.method)) writes.push({path, method:request.method})
   let responseCode=200
@@ -423,6 +423,85 @@ if(phase === 'after') {
   assert.ok(!writes.some(w=>/^\/calendar\/.*\/events/.test(w.path)&&w.method!=='GET'),'No calendar event mutations')
   assert.equal(reactErrors.length,0,reactErrors.join('\n'))
   console.log('PASS: refinement defaults/save/reload, calendar-save rollback/persistence, focus refresh with draft conflicts, new-event duration, eight routes in both themes at four widths; no provider writes.')
+ }
+ if(process.env.UI_THEME_AUDIT === '1') {
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await route('settings');await click('.settings-nav','Appearance')
+  assert.equal(await evaluate('document.documentElement.dataset.appearance'),'dark')
+  const selectedAppearance=await evaluate('document.querySelector(".settings-content select").value')
+  const chooseAppearance=async value=>evaluate(`(()=>{const n=document.querySelector('.settings-content select');n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await chooseAppearance('light');await until('!document.querySelector(".settings-content button[type=submit]").disabled')
+  assert.equal(await evaluate('document.querySelector(".settings-save-state").textContent'),'Unsaved changes')
+  await chooseAppearance(selectedAppearance);await until('document.querySelector(".settings-content button[type=submit]").disabled')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".settings-nav button:not([aria-current])")).backgroundColor'),'rgba(0, 0, 0, 0)')
+  await shot('charcoal-settings')
+  await route('overview');await call('DOM.enable');await call('CSS.enable')
+  const documentNode=await call('DOM.getDocument')
+  const {nodeId}=await call('DOM.querySelector',{nodeId:documentNode.root.nodeId,selector:'.notification-bell'})
+  await call('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:['hover']})
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".notification-bell")).color'),'rgb(232, 236, 233)')
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".notification-bell svg")).stroke'),'rgb(232, 236, 233)')
+  await call('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:['focus-visible']})
+  assert.equal(await evaluate('getComputedStyle(document.querySelector(".notification-bell")).outlineStyle'),'solid')
+  await call('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:[]})
+  await click('.topbar','Notifications, 0 unread');await until('!!document.querySelector(".notification-panel:not([hidden])")');await shot('charcoal-notifications');await click('.notification-panel','Close notifications')
+  await click('.topbar','Ask AI');await until('!!document.querySelector(".assistant-panel[open]")');await shot('charcoal-assistant');await click('.assistant-panel','Close')
+  for(const width of [1440,390]) {
+   await call('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:1000,deviceScaleFactor:1,mobile:width===390})
+   await route('tasks');await click('body','Create Task');await until('!!document.querySelector(".item-dialog[open]")');await shot('charcoal-task-editor-'+width);await click('.item-dialog','Cancel')
+   await route('routines');await click('body','New routine');await until('!!document.querySelector(".item-dialog[open]")');await shot('charcoal-routine-editor-'+width);await click('.item-dialog','Cancel')
+   await evaluate(`window.themeDecision=null;import('/src/utils/confirmAction.jsx').then(m=>m.requestConfirmation('Delete a synthetic record?').then(v=>window.themeDecision=v))`)
+   await until('!!document.querySelector(".confirmation-dialog[open]")');await shot('charcoal-confirmation-'+width);await click('.confirmation-dialog','Cancel');await until('window.themeDecision===false')
+  }
+  console.log('PASS: theme control states, inherited icon hover color, visible focus, transparent inactive Settings categories, edit/revert disables Save, notification/assistant/task/routine/confirmation surfaces; synthetic fixtures only.')
+ }
+ if(process.env.UI_OPTIONAL_THEMES === '1') {
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await route('settings');await click('.settings-nav','Appearance')
+  const chooseTheme=async appearance=>{
+   await evaluate(`(()=>{const n=document.querySelector('.settings-content select');n.value=${JSON.stringify(appearance)};n.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+   await click('.settings-content','Save preferences')
+   await until(`document.documentElement.dataset.theme===${JSON.stringify(appearance)} && !document.querySelector('.settings-content fieldset').disabled`)
+  }
+  for(const appearance of ['editorial','precision','ambient']) {
+   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+   await route('settings');await click('.settings-nav','Appearance')
+   await click('.topbar','Ask AI');await until('!!document.querySelector(".assistant-panel .chat-interaction")')
+   await fill('.assistant-panel .chat-composer textarea','Keep this ongoing conversation and draft')
+   await evaluate('void(window.optionalChatNode=document.querySelector(".assistant-panel .chat-messages"))')
+   const before=writes.filter(w=>w.path.includes('/chat')).length
+   await chooseTheme(appearance)
+   assert.equal(preferenceRecord.values.appearance,appearance)
+   assert.equal(await evaluate('window.optionalChatNode===document.querySelector(".assistant-panel .chat-messages")'),true)
+   assert.equal(await evaluate('document.querySelector(".assistant-panel .chat-composer textarea").value'),'Keep this ongoing conversation and draft')
+   assert.equal(writes.filter(w=>w.path.includes('/chat')).length,before)
+   await shot('optional-'+appearance+'-assistant');await click('.assistant-panel','Close')
+   await reloadApp();await until(`document.documentElement.dataset.theme===${JSON.stringify(appearance)} && !!document.querySelector('.settings-layout')`)
+   for(const width of [1440,820,390,360]) {
+    await call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:1000,deviceScaleFactor:1,mobile:width<600})
+    for(const routeName of ['overview','tasks','inbox','routines','calendar','chat','archive','settings']) {
+     await route(routeName);await until(`document.querySelector('h1')?.textContent===${JSON.stringify({overview:'Overview',tasks:'Tasks & notes',inbox:'Thought Inbox',routines:'Routines',calendar:'Calendar',chat:'AI Chat',archive:'Archive',settings:'Settings'}[routeName])}`)
+     assert.ok(await evaluate(`document.documentElement.scrollWidth<=${width}`),appearance+' '+routeName+' '+width)
+     if([1440,390].includes(width)&&['overview','calendar','chat'].includes(routeName))await shot('optional-'+appearance+'-'+routeName+'-'+width)
+    }
+   }
+   await route('tasks');await click('body','Create Task');await until('!!document.querySelector(".item-dialog[open]")');await shot('optional-'+appearance+'-editor');await click('.item-dialog','Cancel')
+   await route('routines');await click('body','New routine');await until('!!document.querySelector(".item-dialog[open]")');await shot('optional-'+appearance+'-routine');await click('.item-dialog','Cancel')
+  }
+  assert.ok(!writes.some(w=>/^\/calendar\/.*\/events/.test(w.path)&&w.method!=='GET'))
+  for(const appearance of ['editorial','precision','ambient']) {
+   for(const width of [1440,390]) {
+    await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600})
+    for(const path of ['/home','/signin']) {
+     await call('Page.navigate',{url:'http://127.0.0.1:5190'+path})
+     await until(path==='/signin'?'!!document.querySelector("#auth-email")':'!!document.querySelector(".public-page")')
+     await evaluate(`(await import('/src/settings/state.js')).applyPreferences({appearance:${JSON.stringify(appearance)}})`)
+     assert.ok(await evaluate(`document.documentElement.scrollWidth<=${width}`))
+     await shot('optional-'+appearance+'-'+path.slice(1)+'-'+width)
+    }
+   }
+  }
+  console.log('PASS: three optional themes save/reload, eight routes at four widths, live conversation DOM/draft/pending review retained during switching, task/routine dialogs, public/auth pages; synthetic API only, no provider writes.')
  }
  if(process.env.UI_AUTH_REVIEW === '1') {
   for(const width of [1440,820,390,360]) {

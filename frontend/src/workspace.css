@@ -16,7 +16,7 @@
 .assistant-heading > div { flex: 1; min-width: 0; }
 .assistant-heading h2 { font-size: 17px; }
 .assistant-heading p { font-size: 12px; line-height: 1.5; color: var(--secondary-ink); }
-.assistant-surface::backdrop, .confirmation-dialog::backdrop { background: #28383155; }
+.assistant-surface::backdrop, .confirmation-dialog::backdrop { background: var(--overlay-soft, #28383155); }
 .assistant-surface .chat-layout { flex: 1; min-height: 0; }
 .assistant-panel .chat-layout { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; }
 .assistant-panel .chat-thread { overflow: hidden; }

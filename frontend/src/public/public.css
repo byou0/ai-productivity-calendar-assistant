@@ -1,4 +1,4 @@
-.public-page { background: var(--canvas, #f7f7f2); color: var(--ink); min-height: 100dvh; }
+.public-page { background: var(--public-canvas); color: var(--ink); min-height: 100dvh; }
 .public-header, .public-footer { max-width: 1200px; margin: auto; padding: 28px 40px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .public-header nav, .public-footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
 .public-page a { color: inherit; text-underline-offset: 4px; }
@@ -15,7 +15,7 @@
 .public-illustration { position: relative; min-height: 360px; }
 .paper { position: absolute; inset: 24px 15px 24px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
 .paper-back { transform: rotate(-9deg); background: var(--interaction-selected); }
-.paper-front { transform: rotate(4deg); padding: 42px 30px; box-shadow: 0 18px 55px #34452a0d; }
+.paper-front { transform: rotate(4deg); padding: 42px 30px; box-shadow: var(--shadow-public, 0 18px 55px #34452a0d); }
 .paper-label { font: 28px Georgia, serif; }
 .paper-line { height: 1px; background: var(--line); margin-top: 28px; width: 90%; }
 .paper-line.short { width: 60%; }

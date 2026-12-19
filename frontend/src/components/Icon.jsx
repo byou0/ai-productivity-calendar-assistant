@@ -8,6 +8,7 @@ const paths = {
   archive: 'M3 3h18v5H3z M5 8v13h14V8 M9 12h6',
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M10 2h4l1 3 3 1 3 2-2 4 2 4-3 2-3 1-1 3h-4l-1-3-3-1-3-2 2-4-2-4 3-2 3-1z',
   arrow: 'M5 12h14 M14 7l5 5-5 5',
+  refresh: 'M20 7v5h-5 M4 17v-5h5 M6 7a7 7 0 0 1 12-1l2 3 M4 15l2 3a7 7 0 0 0 12-1',
   plus: 'M12 5v14 M5 12h14',
   close: 'M6 6l12 12 M18 6 6 18',
   check: 'M5 12l4 4L19 6',

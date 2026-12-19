@@ -118,7 +118,7 @@ preferences replace that visual cache when loaded.
 
 Original Dehaze Light remains the default. Dark and device appearance use the same
 components/navigation. Reduced motion supplements the device accessibility setting.
-The isolated design studies are not selectable production themes.
+Calm Editorial, Precision Workspace and Ambient Intelligence are optional palette/typography adaptations using the same components and routes. Original Light and Dark remain the primary appearances. Production does not import the disposable design-study files.
 
 Task defaults affect Create Task, direct manual task capture, and validated AI task
 proposals. The upcoming window is 1-21 days (default 7); explicit manual destinations

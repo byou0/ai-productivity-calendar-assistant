@@ -8,7 +8,7 @@ current = ContextVar('workspace_preferences', default=None)
 
 class Preferences(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    appearance: Literal['light','dark','system'] = 'light'
+    appearance: Literal['light','dark','system','editorial','precision','ambient'] = 'light'
     motion: Literal['system','reduce'] = 'system'
     default_placement: Literal['automatic','in_focus','on_horizon','inbox'] = 'automatic'
     upcoming_window_days: int = Field(default=7, ge=1, le=21)

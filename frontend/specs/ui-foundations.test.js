@@ -4,12 +4,15 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-let server, Dialog, Chat, Row
+let server, Dialog, Chat, Row, Settings, chatState, settingDefaults
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, watch: null, ws: false } })
   Dialog = (await server.ssrLoadModule('/src/components/ConfirmationDialog.jsx')).default
   Chat = (await server.ssrLoadModule('/src/components/ChatPage.jsx')).default
   Row = (await server.ssrLoadModule('/src/components/ItemList.jsx')).ItemRow
+  Settings=(await server.ssrLoadModule('/src/settings/SettingsPage.jsx')).default
+  chatState=await server.ssrLoadModule('/src/utils/chat.js')
+  settingDefaults=(await server.ssrLoadModule('/src/settings/state.js')).defaults
 })
 after(async () => { await server?.close() })
 
@@ -50,4 +53,29 @@ test('a pending task retains its title, disables repeat interaction and exposes 
   assert.match(html, /Complete Synthetic pending task/)
   assert.match(html, /pending-ring/)
   assert.match(html, /disabled=""/)
+})
+
+test('Settings header exposes save state and reload without duplicate save feedback',()=>{
+ chatState.writeChatState('settings.category','appearance')
+ const saved={values:{...settingDefaults},revision:3}
+ const render=(draft,extra={})=>{
+  chatState.writeChatState('settings.draft',draft)
+  return renderToStaticMarkup(createElement(Settings,{preferences:{saved,available:true,loading:false,error:'',...extra}}))
+ }
+ try {
+  const clean=render(null)
+  assert.match(clean,/All changes saved/)
+  assert.match(clean,/class="settings-heading"/)
+  assert.equal((clean.match(/Reload settings/g)||[]).length,1)
+  assert.match(clean,/<button type="submit"[^>]*disabled=""/)
+  const equalDraft=render({values:{...settingDefaults},revision:3})
+  assert.match(equalDraft,/<button type="submit"[^>]*disabled=""/)
+  assert.doesNotMatch(equalDraft,/Unsaved changes/)
+  const changed=render({values:{...settingDefaults,appearance:'dark'},revision:3})
+  assert.match(changed,/Unsaved changes/)
+  assert.doesNotMatch(changed,/<button type="submit"[^>]*disabled=""/)
+  const failed=render(null,{error:'Synthetic preference load failed.'})
+  assert.match(failed,/Preferences unavailable/)
+  assert.match(failed,/role="alert"/)
+ } finally {chatState.writeChatState('settings.draft',null)}
 })
