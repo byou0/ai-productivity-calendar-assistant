@@ -1,18 +1,25 @@
 # Dehaze — AI Productivity Assistant
 
-**EGR404, Fall 2026 · University of Rhode Island**
+**EGR404, Fall 2026 — University of Rhode Island**
 
 **Project partners:** Benson You and Joel Zumbahlen
 
-Dehaze helps students and other people managing varied responsibilities capture
-thoughts, organize work, and turn natural-language plans into reviewable actions.
-It combines conventional task, routine, and Calendar controls with AI assistance,
-so users can work directly or ask for help without giving up control.
+Dehaze is an AI-powered productivity application developed to simplify task
+organization, routine management, reminders, and calendar scheduling through
+natural-language interaction. It addresses the repetitive manual entry involved
+in recording and organizing responsibilities, including importing schedule details
+from screenshots.
 
-[Features](#features) | [Architecture and resources](#architecture-and-resources) |
-[Development progress](#deliverables-and-development-progress) |
-[Local setup](#local-setup) | [Testing](#testing) | [Deployment](#deployment) |
-[Limitations](#known-limitations)
+Designed with student workflows in mind, Dehaze helps users capture course
+deadlines, manage recurring study routines, and review upcoming tasks and events.
+Users can work through conventional interface controls or AI-assisted workflows:
+create and edit records directly, describe a plan in conversation, or review
+editable suggestions extracted from an image. AI assistance complements direct
+control rather than replacing it.
+
+[Features](#features) | [Technology Stack](#technology-stack) |
+[Getting Started](#getting-started) | [Testing](#testing) | [Deployment](#deployment) |
+[Known Limitations](#known-limitations)
 
 ## Features
 
@@ -37,8 +44,10 @@ so users can work directly or ask for help without giving up control.
 - **Screenshot Import:** PNG/JPEG/WebP extraction into editable drafts, compact
   selection and batch confirmation, per-item results, and failed-item recovery.
   Extraction itself does not create records or Calendar events.
-- **AI Daily Brief:** compact, read-only observations grounded in authorized tasks,
-  routine occurrences, and optionally Calendar data; caching and deterministic fallback.
+- **Daily Brief:** a deterministic, read-only briefing is available without model
+  calls. Optional AI assistance selects grounded observations from authorized
+  records; model failure falls back to deterministic results. See the behavior
+  and cost controls below.
 - **Reminders and notifications:** saved reminder rules, persistent in-app delivery,
   read/dismiss state, and optional browser alerts while Dehaze is open.
 - **Settings:** account-scoped organization, reminder, scheduling, and assistant
@@ -48,7 +57,27 @@ so users can work directly or ask for help without giving up control.
 - **Public site and authentication:** homepage, email/password sign-in/registration,
   Privacy and Terms pages, session restoration, and authenticated workspace access.
 
-## Architecture and resources
+### Daily Brief behavior and cost controls
+
+AI assistance is **off by default**. Enable **AI-assisted Daily Brief** in
+Settings > AI Assistant and click **Save preferences** to apply the change.
+
+- With AI off, Overview and **Refresh** use the deterministic briefing. The backend
+  enforces the saved preference, including requests that change Calendar inclusion;
+  a changed summary does not by itself mean a model call occurred.
+- With AI enabled, the backend can generate a brief for a new local-day cache.
+  The cache is scoped to the account, timezone, and Calendar-inclusion choice;
+  ordinary Overview visits reuse matching cached results rather than calling AI
+  on every visit. Changing timezone or Calendar inclusion can select a new cache.
+- Relevant record changes during the same day produce an updated deterministic
+  briefing marked stale instead of automatic paid regeneration. **Refresh with AI**
+  requests regeneration, subject to a 60-second cooldown and a generation lease
+  that prevents duplicate simultaneous requests.
+- AI generation may consume API credits. Turning it off prevents new Daily Brief
+  model calls; requests already in progress may finish. The brief never executes
+  task, routine, or Calendar mutations.
+
+## Technology Stack
 
 | Layer | Implementation |
 | --- | --- |
@@ -72,34 +101,7 @@ Primary resources are [React](https://react.dev/), [Vite](https://vite.dev/),
 [Google Calendar API](https://developers.google.com/workspace/calendar/api),
 [psycopg](https://www.psycopg.org/psycopg3/docs/), and
 [APScheduler](https://apscheduler.readthedocs.io/en/3.x/).
-Claude Code and OpenAI Codex were used as development assistants. No external
-training dataset is required; screenshots and workspace records are supplied by users.
-The proposal considered Lab 6 voice-note/input synthesis and Lab 4 RAG concepts;
-this repository does not establish direct reuse of lab code. Dedicated voice input
-and a vector/RAG pipeline are not implemented.
-
-## Deliverables and development progress
-
-The submitted deliverables are the React/FastAPI application, persistence and
-integration layers, operational documentation, and automated regression coverage.
-
-The completed development stages include:
-
-1. Local SQLite-backed task/capture services and conversational action workflows.
-2. React workspace with direct task, note, routine, and Calendar management.
-3. Authenticated PostgreSQL persistence, ownership/RLS, revision checks, and explicit migrations.
-4. Per-user Calendar integration, screenshot review, notifications, and temporary-chat retention.
-5. Contextual Ask AI, shared action reviews, Daily Brief, public pages, Settings,
-   responsive/accessibility refinements, and five production appearances.
-
-Compared with the proposal, Supabase became the primary multi-user persistence/auth
-layer rather than a stretch goal. React/FastAPI is the delivered interface rather
-than the proposed intermediate Streamlit interface. Calendar writes use the official
-Google client instead of the proposed simple wrapper. Voice input and dedicated
-RAG retrieval remain deferred. This README summarizes deliverables; it does not
-substitute for the final evaluation report or claim every hosted path was verified.
-
-## Local setup
+## Getting Started
 
 Commands below run from the repository root in PowerShell. Use Python **3.12**
 (the Docker baseline), Node **22.12+** with npm, and an existing or new Supabase
@@ -139,9 +141,12 @@ Set separate passwords securely, then fill the root `.env`:
 | `DATABASE_URL` | Restricted `dehaze_api` connection, never a superuser/BYPASSRLS login |
 | `SUPABASE_URL` | Public project URL; must match frontend configuration |
 | `CORS_ALLOWED_ORIGINS` | Exact frontend origins, e.g. `http://localhost:5173` |
-| `OPENAI_API_KEY` | Server-only key for AI Chat, screenshot extraction, and AI brief generation |
+| `OPENAI_API_KEY` | Server-only key for AI Chat, screenshot extraction, and opted-in AI brief generation; not needed for deterministic summaries or direct task management |
 | `OPENAI_MODEL` | Model available to your account with required tool/structured-output support |
 | `OPENAI_VISION_MODEL` | Optional image-capable override for Screenshot Import |
+| `DAILY_BRIEF_MODEL` | Optional backend-only brief model override; otherwise uses `OPENAI_MODEL` |
+| `SUPABASE_JWT_AUDIENCE` | Optional; defaults to `authenticated` |
+| `POSTGRES_POOL_MAX_SIZE` | Optional; Railway configuration starts with `2` per runtime pool |
 
 Remote database URLs require TLS (`sslmode=require` at minimum). Shared Supabase
 Session pooler usernames are project-qualified, e.g. `dehaze_api.PROJECT_REF`.
@@ -258,13 +263,15 @@ fixtures at hosted Supabase. Automated OpenAI/Google mutations use mocks. Passin
 these tests does not establish live OAuth, model access, browser delivery, or
 production acceptance.
 
-For a release build with actual public production configuration supplied:
+For a production build with the required public configuration supplied:
 
 ```powershell
 npm --prefix frontend run build:release
 ```
 
 This validates production Auth/API values and builds `frontend/dist`; it does not deploy.
+Verify sign-in, Google consent, and notification delivery with authorized accounts
+in the target environment before public release.
 
 ## Deployment
 
@@ -280,16 +287,16 @@ This validates production Auth/API values and builds `frontend/dist`; it does no
 
 Set `APP_ENV=production`, exact HTTPS `CORS_ALLOWED_ORIGINS`, Supabase Auth redirects,
 and the exact Railway Google OAuth callback. Preserve the encryption key. Do not
-put migration credentials into deployed runtimes. Deploy backend support for the
-appearance enum before releasing the corresponding frontend options.
+put migration credentials into deployed runtimes. Deploy matching frontend/backend
+revisions and apply required migrations before starting the backend.
 
 [Deployment](backend/DEPLOYMENT.md) and [Railway](backend/RAILWAY.md) contain the
-per-service inventory. `.railway/railway.ts` is retained deployment configuration;
-root `vercel.json` is an alternate multi-service configuration, **not** the selected
-Vercel-frontend/Railway-backend release path. Deployment URLs are environment-specific; configure the public origins for the
-intended release environment.
+per-service inventory. Railway configuration is in `.railway/railway.ts`. Set the
+Vercel project root to `frontend`; the repository-root multi-service `vercel.json`
+is not used for the Vercel-frontend/Railway-backend deployment. Configure public
+origins for the intended environment.
 
-## Known limitations
+## Known Limitations
 
 - AI and screenshot extraction require an accessible, compatible OpenAI model and
   can incur API costs. Source grounding/validation reduces unsupported output but
@@ -302,8 +309,4 @@ intended release environment.
 - Account deletion and data export are not implemented. JWT expiration applies;
   user revocation is not rechecked on every request. See the public Privacy/Terms
   pages and [AI safeguards](backend/AI_SAFETY.md) for relevant behavior.
-- Appearance checks use local Chromium and deterministic fixtures. They are not a
-  complete WCAG certification or a claim of testing every browser/device.
-- Dedicated voice capture and semantic/vector retrieval remain outside the final
-  delivered scope. Live external integrations still need release acceptance with
-  authorized test accounts; mocked tests cannot replace it.
+- Dedicated voice capture and semantic/vector retrieval are not implemented.
