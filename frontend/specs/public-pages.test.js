@@ -33,8 +33,36 @@ test('homepage has real auth/legal links and accurate Calendar description witho
 test('public policies retain processing disclosures without developer notes or invented contacts', () => {
   const html = renderToStaticMarkup(createElement(Page, { page: 'privacy' }))
   for (const text of ['Supabase', 'OpenAI', 'calendar.events', 'calendar.calendarlist.readonly', '24 hours']) assert.ok(html.includes(text), text)
-  assert.doesNotMatch(html, /Draft for review|before publication|require review|mailto:|GDPR certified|end-to-end encrypted/)
+  assert.doesNotMatch(html, /Draft for review|before publication|require review|mailto:|GDPR certified|data is end-to-end encrypted/)
+  assert.match(html, /not end-to-end encrypted/)
   assert.match(renderToStaticMarkup(createElement(Page, { page: 'terms' })), /Terms of Service/)
+})
+
+test('privacy explains Google AI transfers, Limited Use and retention boundaries', () => {
+  const html = renderToStaticMarkup(createElement(Page, { page: 'privacy' }))
+  for (const text of [
+    'Google API Services User Data Policy', 'Limited Use',
+    'https://developers.google.com/workspace/workspace-api-user-data-developer-policy',
+    'generalized model training', 'relevant Calendar results',
+    'Calendar inclusion alone does not enable AI generation',
+    'disabled by default', 'store=False', 'not a zero-retention guarantee',
+    'Disconnecting does not delete events', 'separate lifecycles',
+    'does not provide whole-account deletion or data export',
+    '2026-12-21',
+  ]) assert.ok(html.includes(text), text)
+  assert.equal((html.match(/<h2>/g) || []).length, 11)
+})
+
+test('terms distinguish approval, direct actions, recovery and non-waivable rights', () => {
+  const html = renderToStaticMarkup(createElement(Page, { page: 'terms' }))
+  for (const text of [
+    'require explicit approval', 'manual Calendar form submission',
+    'permanent deletion is a manual operation', 'disabled by default',
+    'recorded recovery or retry control', 'not an emergency',
+    'non-waivable rights', 'Privacy Policy',
+  ]) assert.ok(html.includes(text), text)
+  assert.equal((html.match(/<h2>/g) || []).length, 10)
+  assert.doesNotMatch(html, /Draft for review|TBD|mailto:/)
 })
 
 test('brief request uses central transport and sends preference/refresh, never source records or owner IDs', async () => {
