@@ -4,6 +4,8 @@
 
 **Project partners:** Benson You and Joel Zumbahlen
 
+[Project Report](EGR404%20Final%20Project%20Report.pdf) | [Presentation Slides](AI%20Productivity%20and%20Calendar%20Assistant%20Presentation.pdf)
+
 The project aims to create an AI-powered personal productivity application to simplify routine events, and task management through reminders and calendar events. Compared to calendar apps where the user manually enters and organizes event information, the application aims to make inputting events easier by using a natural language interface. Similarly, a model can assist with the workflow of importing a schedule via screenshot.
 
 The application features a web interface, displaying an agenda of upcoming tasks and events, a calendar view, as well as task organization tools. It features notification delivery to ensure the user is aware of upcoming tasks as well as a daily summary of items the user should be aware of, with both lists for today and upcoming events, influenced by a priority system. Users can utilize both the web interface or the AI conversation to create and manage tasks and events in their calendar.
